@@ -67,6 +67,8 @@ export default function App() {
   const [backedUp, setBackedUp] = useState(lastBackup)
   const [remind, setRemind] = useState(true)
   const [tool, setTool] = useState<ToolKind | null>(null)
+  const [sizing, setSizing] = useState<{ tool: Tool; left: number; top: number } | null>(null)
+  const press = useRef<{ timer?: number; long?: boolean }>({})
   const [ribbon, setRibbon] = useState<'home' | 'insert' | 'tools' | 'view'>('home')
   const [tab, setTab] = useState<'file' | 'books'>('books')
   const [editImage, setEditImage] = useState<ImageElement | null>(null)
@@ -181,9 +183,29 @@ export default function App() {
       <span className="dot" aria-hidden="true"><i style={{ width: dot, height: dot, background: color, border: color ? 'none' : '1px solid var(--fg, #475569)' }} /></span>
     </div>
   )
+  const SIZED: Tool[] = ['ball', 'fountain', 'pencil', 'highlighter', 'eraser', 'line', 'rect', 'ellipse']
+  /** Appui long (ou clic droit) : choisit l'outil et ouvre son réglage de taille. */
+  const openSizing = (id: Tool, button: HTMLElement) => {
+    clearTimeout(press.current.timer)
+    press.current.long = true
+    const r = button.getBoundingClientRect()
+    set({ tool: id })
+    setSizing({ tool: id, left: Math.max(8, Math.min(r.left, innerWidth - 310)), top: r.bottom + 6 })
+  }
   const toolButtons = (...ids: Tool[]) => ids.map((id) => {
-    const [, icon, label] = TOOLS.find(([t]) => t === id)!
-    return <button key={id} title={label} aria-label={label} aria-pressed={settings.tool === id} onClick={() => set({ tool: id })}>{icon}</button>
+    const [, icon, label] = TOOLS.find(([t]) => t === id)!, sized = SIZED.includes(id)
+    const release = () => clearTimeout(press.current.timer)
+    return (
+      <button key={id} title={sized ? `${label} (appui long : taille)` : label} aria-label={label} aria-pressed={settings.tool === id}
+        onPointerDown={(e) => {
+          press.current.long = false
+          const button = e.currentTarget
+          if (sized) press.current.timer = window.setTimeout(() => openSizing(id, button), 500)
+        }}
+        onPointerUp={release} onPointerLeave={release} onPointerCancel={release}
+        onContextMenu={(e) => { e.preventDefault(); if (sized) openSizing(id, e.currentTarget) }}
+        onClick={() => { if (press.current.long) { press.current.long = false; return } setSizing(null); set({ tool: id }) }}>{icon}</button>
+    )
   })
   const open = (id: string) => { setPageId(id); setQuery(''); if (innerWidth <= 900) setSide(false) }
   const ask = (title: string, value: string, ok: (v: string) => void) => setDialog({ kind: 'name', title, value, ok })
@@ -535,8 +557,6 @@ export default function App() {
               ))}
               <input type="color" aria-label="Autre couleur" value={settings.color} onChange={(e) => set({ color: e.target.value })} />
             </>)}
-            {group('Épaisseur du trait', slider('Épaisseur du trait', settings.size, 0.5, 16, 0.5, (size) => set({ size }), Math.min(26, settings.size * 1.6), settings.color))}
-            {group('Gomme (diamètre)', slider('Diamètre de la gomme', settings.eraser, 6, 100, 2, (eraser) => set({ eraser }), Math.min(30, settings.eraser * 0.5)))}
           </>
         ))}
         {ribbon === 'insert' && (
@@ -593,6 +613,18 @@ export default function App() {
           </>
         )}
       </nav>
+
+      {sizing && (
+        <>
+          <div className="sizing-back" onPointerDown={() => setSizing(null)} />
+          <div className="sizing" role="dialog" aria-label="Réglage de la taille" style={{ left: sizing.left, top: sizing.top }}>
+            <b>{sizing.tool === 'eraser' ? 'Gomme (diamètre)' : 'Épaisseur du trait'}</b>
+            {sizing.tool === 'eraser'
+              ? slider('Diamètre de la gomme', settings.eraser, 6, 100, 2, (eraser) => set({ eraser }), Math.min(30, settings.eraser * 0.5))
+              : slider('Épaisseur du trait', settings.size, 0.5, 16, 0.5, (size) => set({ size }), Math.min(26, settings.size * 1.6), settings.color)}
+          </div>
+        </>
+      )}
 
       <div className="body">
         {side && (

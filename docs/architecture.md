@@ -113,4 +113,4 @@ Onglets Fichier, Accueil, Insertion, Outils, Affichage, avec les commandes group
 
 ## 0.12 : épaisseur et gomme
 
-Réglettes dans l'onglet Accueil : trait de 0,5 à 16, gomme de 6 à 100 px à l'écran (aussi utilisée par le bouton du S Pen). La gomme efface des traits entiers.
+Appui long (ou clic droit) sur un outil de tracé ou la gomme : trait de 0,5 à 16, gomme de 6 à 100 px à l'écran (aussi utilisée par le bouton du S Pen). La gomme efface des traits entiers.

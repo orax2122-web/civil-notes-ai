@@ -89,9 +89,20 @@ await page.getByRole('button', { name: 'Accueil', exact: true }).click()
 const all = () => page.evaluate(() => new Promise((res) => { indexedDB.open('civil-notes-ai').onsuccess = (e) => {
   e.target.result.transaction('pages').objectStore('pages').getAll().onsuccess = (x) => res(x.target.result.flatMap((p) => p.elements)) } }))
 await page.getByRole('button', { name: '+ Page' }).click()
+// Appui long sur l'outil : sa fenêtre de réglage s'ouvre.
+const longPress = async (name) => {
+  await page.getByRole('button', { name, exact: true }).hover(); await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up()
+  await page.getByRole('dialog', { name: 'Réglage de la taille' }).waitFor()
+}
+const dismiss = async () => { await page.mouse.click(900, 600); assert.equal(await page.getByRole('slider').count(), 0, 'fenêtre fermée') }
+assert.equal(await page.getByRole('slider').count(), 0, 'plus de réglette dans le ruban')
+await longPress('Stylo')
 await page.getByRole('slider', { name: 'Épaisseur du trait' }).fill('12')
+await dismiss()
+await longPress('Gomme')
 await page.getByRole('button', { name: 'Diamètre de la gomme : augmenter' }).click()
 assert.equal(await page.getByRole('slider', { name: 'Diamètre de la gomme' }).inputValue(), '20')
+await dismiss()
 await page.getByRole('button', { name: 'Stylo', exact: true }).click()
 const area = await page.getByTestId('canvas').boundingBox()
 const line = async (dy) => { await page.mouse.move(area.x + 200, area.y + dy); await page.mouse.down(); await page.mouse.move(area.x + 400, area.y + dy, { steps: 10 }); await page.mouse.up(); await page.getByText('✓ Enregistré').waitFor() }
@@ -103,10 +114,12 @@ await page.getByRole('button', { name: 'Gomme', exact: true }).click()
 const rub = async () => { await page.mouse.move(area.x + 300, area.y + 140); await page.mouse.down(); await page.mouse.move(area.x + 305, area.y + 140); await page.mouse.up(); await page.waitForTimeout(300) }
 await rub()
 assert.equal((await all()).length, before + 1, 'petite gomme : trait intact')
+await longPress('Gomme')
 await page.getByRole('slider', { name: 'Diamètre de la gomme' }).fill('100')
+if (out) await page.screenshot({ path: `${out}/t-sliders.png` })
+await dismiss()
 await rub()
 assert.equal((await all()).length, before, 'grande gomme : trait effacé')
-if (out) await page.screenshot({ path: `${out}/t-sliders.png` })
 
 // Rappel de sauvegarde, puis disparition après une sauvegarde.
 const reminder = page.locator('.reminder')
