@@ -153,3 +153,9 @@ mark { background:#fde047; color:#111827; }
 .sizing-back { position:fixed; inset:0; z-index:6; }
 .sizing { position:fixed; z-index:7; width:300px; max-width:calc(100vw - 16px); display:flex; flex-direction:column; gap:6px; padding:10px; background:var(--panel); border:1px solid var(--line); border-radius:14px; box-shadow:0 8px 28px #0004; }
 .sizing .slider input[type=range] { flex:1; width:auto; min-width:0; }
+
+.saved-info { background:#dcfce7; color:#14532d !important; border-radius:8px; padding:8px; }
+.dialog fieldset.choices { flex-direction:column; flex-wrap:nowrap; flex:none; }
+.dialog .choices label { justify-content:flex-start; align-items:center; min-height:44px; }
+.dialog .choices input { width:22px; height:22px; min-height:0; flex:none; margin:0; }
+.dialog .choices small { display:block; color:var(--muted); font-size:12px; }

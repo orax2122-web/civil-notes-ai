@@ -124,7 +124,7 @@ assert.equal((await all()).length, before, 'grande gomme : trait effacé')
 // Rappel de sauvegarde, puis disparition après une sauvegarde.
 const reminder = page.locator('.reminder')
 await reminder.waitFor()
-const [download] = await Promise.all([page.waitForEvent('download'), reminder.getByRole('button', { name: 'Sauvegarder' }).click()])
+const [download] = await Promise.all([page.waitForEvent('download'), reminder.getByRole('button', { name: 'Créer la copie' }).click()])
 assert.match(download.suggestedFilename(), /^civil-notes-.*\.json$/)
 await reminder.waitFor({ state: 'detached' })
 

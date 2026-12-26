@@ -25,6 +25,13 @@ const TOOLS: [Tool, string, string][] = [
   ['eraser', '🧽', 'Gomme'], ['lasso', '➰', 'Sélection'], ['line', '╱', 'Droite'], ['rect', '▭', 'Rectangle'], ['ellipse', '◯', 'Ellipse'],
   ['text', 'T', 'Texte'], ['comment', '💬', 'Commentaire'], ['hand', '✋', 'Déplacer la page'], ['capture', '✂️', 'Capture de zone'],
 ]
+const SAVE_CHOICES: [string, string, string][] = [
+  ['pdf', 'PDF de tout le cahier', 'Pour remettre un travail, imprimer ou envoyer.'],
+  ['pdf-page', 'PDF de cette page', 'Une seule page.'],
+  ['png', 'Image de cette page', 'Format PNG.'],
+  ['cn', 'Fichier Civil Notes', 'Ce cahier, modifiable, à rouvrir dans l’application.'],
+  ['copy', 'Copie du cahier', 'Un double dans l’application, sous un autre nom.'],
+]
 const FORMATS: Record<string, [number, number]> = { A5: [148, 210], A4: [210, 297], A3: [297, 420], Lettre: [216, 279] }
 
 type Dialog =
@@ -146,6 +153,7 @@ export default function App() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); setDialog({ kind: 'saveas' }); return }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); setSearching(true); return }
       if ((e.target as HTMLElement).matches('input,textarea,select') || dialog) return
       const k = e.key.toLowerCase()
@@ -518,6 +526,7 @@ export default function App() {
         <strong className="brand">Civil Notes AI</strong>
         <input className="title" aria-label="Titre de la page" placeholder={`${notebook.name} · page ${index + 1}`} value={page.title} onChange={(e) => patchPage(page.id, { title: e.target.value })} />
         <span className={'status ' + status} role="status">{status === 'ok' ? '✓ Enregistré' : status === 'saving' ? 'Enregistrement…' : '⚠ Non enregistré'}</span>
+        <button aria-label="Enregistrer un fichier" title="Enregistrer sous (Ctrl+S)" onClick={() => setDialog({ kind: 'saveas' })}>💾</button>
         <button aria-label="Chercher un mot-clé" title="Rechercher (Ctrl+F)" aria-pressed={searching} onClick={() => setSearching(!searching)}>🔍</button>
         <button aria-label="Favori page" aria-pressed={page.favorite} onClick={() => patchPage(page.id, { favorite: !page.favorite })}>{page.favorite ? '★' : '☆'}</button>
       </header>
@@ -529,8 +538,8 @@ export default function App() {
 
       {remind && status !== 'error' && needsBackup(lib, backedUp) && (
         <div className="reminder">
-          <span>Dernière sauvegarde : {backupAge(backedUp)}. Vos notes ne sont que sur cet appareil.</span>
-          <button className="primary" onClick={exportBackup}>Sauvegarder</button>
+          <span>Dernière copie de secours : {backupAge(backedUp)}. Vos notes ne sont que sur cette tablette.</span>
+          <button className="primary" onClick={exportBackup}>Créer la copie</button>
           <button onClick={() => setRemind(false)}>Plus tard</button>
         </div>
       )}
@@ -635,18 +644,18 @@ export default function App() {
                 <button role="menuitem" onClick={() => addNotebook(null)}>📓 Nouveau cahier</button>
                 <button role="menuitem" onClick={() => officeInput.current!.click()}>📥 Importer un fichier…<small>PDF, Word, Excel, PowerPoint, CSV</small></button>
                 <h2>Enregistrer</h2>
-                <button role="menuitem" onClick={() => setNotice('Tout est déjà enregistré : la sauvegarde est automatique.')}>💾 Enregistrer</button>
-                <button role="menuitem" onClick={() => setDialog({ kind: 'saveas' })}>📄 Enregistrer sous…<small>PDF, image, copie</small></button>
+                <p className="saved-info">✓ <b>Vos notes s’enregistrent toutes seules</b> dans l’application, sur cette tablette. Vous n’avez rien à faire.</p>
+                <button role="menuitem" onClick={() => setDialog({ kind: 'saveas' })}>📄 Enregistrer sous…<small>Créer un PDF, une image ou une copie</small></button>
                 {(page.pdf || page.bg || page.sheet) && <h2>Ce document</h2>}
                 {page.pdf && <button role="menuitem" onClick={() => setDialog({ kind: 'pdftext', text: page.pdf!.text })}>Texte de cette page PDF…</button>}
                 {page.bg && <button role="menuitem" onClick={() => setDialog({ kind: 'pdftext', text: page.bg!.text })}>Texte de cette page…</button>}
                 {page.bg?.notes && <button role="menuitem" onClick={() => setDialog({ kind: 'pdftext', title: 'Notes du présentateur', text: page.bg!.notes! })}>Notes du présentateur…</button>}
                 {(page.bg || page.sheet) && <button role="menuitem" onClick={() => exportOriginal((page.bg ?? page.sheet)!.source, (page.bg ?? page.sheet)!.name)}>Récupérer le fichier d’origine</button>}
-                <h2>Sauvegarde</h2>
-                <p>Vos notes restent sur cet appareil. Dernière sauvegarde : <b data-testid="backup-age">{backupAge(backedUp)}</b>.</p>
-                <button role="menuitem" onClick={exportBackup}>Sauvegarder tous les cahiers</button>
+                <h2>Copie de secours</h2>
+                <p>Un fichier contenant tous vos cahiers, à garder hors de la tablette en cas de panne. Dernière copie : <b data-testid="backup-age">{backupAge(backedUp)}</b>.</p>
+                <button role="menuitem" onClick={exportBackup}>🛟 Créer une copie de secours<small>Tous les cahiers, dans Téléchargements</small></button>
                 {canShare() && <button role="menuitem" onClick={shareBackup}>Envoyer vers Drive ou par courriel…</button>}
-                <button role="menuitem" onClick={() => file.current!.click()}>Restaurer une sauvegarde…</button>
+                <button role="menuitem" onClick={() => file.current!.click()}>♻️ Restaurer une copie de secours…</button>
               </div>
             ) : (
               <>
@@ -809,17 +818,13 @@ export default function App() {
                 <h2>Enregistrer sous</h2>
                 <label>Nom<input name="name" aria-label="Nom du fichier" defaultValue={notebook.name} /></label>
                 {page.sheet && <p>Pour un classeur, utilisez « Exporter XLSX » ou « Exporter CSV » au-dessus du tableau.</p>}
-                <label>Format
-                  <select name="format" aria-label="Format" defaultValue={page.sheet ? 'cn' : 'pdf'}>
-                    {!page.sheet && <>
-                      <option value="pdf">PDF – tout le cahier</option>
-                      <option value="pdf-page">PDF – cette page</option>
-                      <option value="png">Image PNG – cette page</option>
-                    </>}
-                    <option value="cn">Fichier Civil Notes (modifiable)</option>
-                    <option value="copy">Copie du cahier dans l’application</option>
-                  </select>
-                </label>
+                <fieldset className="choices">
+                  <legend>Que voulez-vous créer ?</legend>
+                  {(page.sheet ? SAVE_CHOICES.filter(([v]) => v === 'cn' || v === 'copy') : SAVE_CHOICES).map(([value, label, help], i) => (
+                    <label key={value}><input type="radio" name="format" value={value} defaultChecked={i === 0} /><span><b>{label}</b><small>{help}</small></span></label>
+                  ))}
+                </fieldset>
+                <p>Les fichiers vont dans le dossier « Téléchargements » (application Mes fichiers). La copie du cahier reste dans l’application.</p>
               </>
             ) : dialog.kind === 'paper' ? (
               <PaperForm paper={page.paper} onChange={(paper) => patchPage(page.id, { paper })} />

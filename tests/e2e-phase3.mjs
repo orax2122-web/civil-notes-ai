@@ -96,7 +96,7 @@ assert.match(await page.getByLabel('Texte extrait').inputValue(), /convention de
 await click('OK')
 await click('Page suivante'); await page.waitForTimeout(500)
 await page.screenshot({ path: `${out}/p3-pptx2.png` })
-await openFile(); await item('Enregistrer sous…')
+await openFile(); await item(/Enregistrer sous/)
 const pdf = await download(() => click('Enregistrer'), 'cours.pdf')
 assert.equal(pdf.subarray(0, 4).toString(), '%PDF')
 
@@ -108,7 +108,7 @@ await page.getByText('Charges.xlsx importé', { exact: false }).waitFor()
 assert.equal(await page.getByTestId('pageno').innerText(), 'Page 1 / 2') // une page par feuille
 await page.waitForTimeout(600)
 await page.screenshot({ path: `${out}/p4-excel-pdf.png` })
-await openFile(); await item('Enregistrer sous…')
+await openFile(); await item(/Enregistrer sous/)
 assert.equal((await download(() => click('Enregistrer'), 'charges.pdf')).subarray(0, 4).toString(), '%PDF')
 
 await load('Charges.xlsx', excel)

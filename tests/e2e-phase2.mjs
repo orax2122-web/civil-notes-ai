@@ -113,8 +113,8 @@ await page.locator('.result').first().waitFor()
 await page.getByLabel('Rechercher').fill('')
 
 async function saveAs(format, file) {
-  await openFile(); await item('Enregistrer sous…')
-  await page.getByLabel('Format').selectOption(format)
+  await openFile(); await item(/Enregistrer sous/)
+  await page.locator(`input[name=format][value="${format}"]`).check()
   const [d] = await Promise.all([page.waitForEvent('download'), click('Enregistrer')])
   await d.saveAs(`${out}/${file}`)
   return readFileSync(`${out}/${file}`)
@@ -146,7 +146,7 @@ assert.ok(await image(), 'la gomme ne supprime pas la photo')
 await page.screenshot({ path: `${out}/p2-photo.png` })
 
 // Sauvegarde complète puis restauration sur un appareil vierge.
-await openFile(); await item('Sauvegarder tous les cahiers')
+await openFile(); await item(/Créer une copie de secours/)
 const [d] = await page.waitForEvent('download').then((x) => [x])
 await d.saveAs(`${out}/sauvegarde.json`)
 const other = await (await browser.newContext()).newPage()

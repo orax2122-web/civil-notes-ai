@@ -89,7 +89,7 @@ await page.reload(); await page.getByText('✓ Enregistré').waitFor()
 await page.getByText('📁 GCIV2010').waitFor()
 assert.equal((await elements()).length, 3, 'persistance après rechargement')
 
-const [download] = await Promise.all([page.waitForEvent('download'), openFile().then(() => page.getByRole('menuitem', { name: 'Sauvegarder tous les cahiers' }).click())])
+const [download] = await Promise.all([page.waitForEvent('download'), openFile().then(() => page.getByRole('menuitem', { name: /Créer une copie de secours/ }).click())])
 const backup = JSON.parse(readFileSync(await download.path(), 'utf8'))
 assert.equal(backup.pages.length, 3, 'sauvegarde complète')
 
@@ -163,9 +163,9 @@ assert.match(await page.getByTestId('diag').innerText(), /down pen b=2 bs=2/, 'd
 // Menu Fichier › Enregistrer sous
 const item = (name) => page.getByRole('menuitem', { name }).click()
 const saveAs = async (format) => {
-  await openFile(); await item('Enregistrer sous…')
+  await openFile(); await item(/Enregistrer sous/)
   await page.getByLabel('Nom du fichier').fill('Devoir 3')
-  await page.getByLabel('Format').selectOption(format)
+  await page.locator(`input[name=format][value="${format}"]`).check()
 }
 for (const [format, ext, magic] of [['pdf', 'pdf', '%PDF'], ['png', 'png', '\x89PNG'], ['cn', 'json', '{"ap']]) {
   await saveAs(format)

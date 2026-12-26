@@ -12,5 +12,5 @@ export async function saveFile(filename: string, data: Blob): Promise<string> {
   a.download = filename
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
-  return `Téléchargement lancé : ${filename}`
+  return `Téléchargement lancé : ${filename} (dossier « Téléchargements »)`
 }
