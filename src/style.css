@@ -303,3 +303,10 @@ footer[hidden] { display:none; }
 .card-menu { display:flex; flex-direction:column; gap:8px; }
 .card-menu .sci-row { flex-wrap:wrap; }
 .card-menu button.danger { color:#dc2626; }
+
+.moving-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; background:var(--on); border-radius:10px; padding:8px 12px; margin:8px 0; }
+.note-card.movable { touch-action:none; user-select:none; cursor:grab; border-radius:14px; outline:2px dashed var(--accent); }
+.note-card.movable > * { pointer-events:none; }
+.note-card.movable .open { background:var(--panel); border-radius:14px; }
+.note-card.held { z-index:5; opacity:.9; box-shadow:0 12px 30px #0006; cursor:grabbing; }
+.note-card.target { outline:4px solid var(--accent); background:var(--on); }

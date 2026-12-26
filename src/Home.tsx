@@ -86,6 +86,9 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>(() => (localStorage.getItem('cn:sort') as Sort) || 'date')
   const [menu, setMenu] = useState<string | null>(null)
+  const [moving, setMoving] = useState(false)
+  const [drag, setDrag] = useState<{ id: string; pointer: number; x: number; y: number; scroll: number; dx: number; dy: number; over: string } | null>(null)
+  const screen = useRef<HTMLDivElement>(null)
   const choose = (s: Sort) => { setSort(s); try { localStorage.setItem('cn:sort', s) } catch { /* facultatif */ } }
   const all = notes(library)
   const word = fold(query.trim())
@@ -97,14 +100,54 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   const chosen = all.find((n) => n.notebook.id === menu)?.notebook
   const folderName = (id: string | null) => library.folders.find((f) => f.id === id)?.name
 
-  /** Déplace un cahier dans la liste affichée ; ce rangement devient le tri « mon ordre ». */
-  function move(id: string, to: (from: number) => number) {
-    const ids = listed.map((n) => n.notebook.id), from = ids.indexOf(id)
-    ids.splice(from, 1)
-    ids.splice(Math.max(0, Math.min(ids.length, to(from))), 0, id)
-    onReorder(ids)
+  /** Mode « déplacer » : la liste entière, dans son ordre actuel, qui devient « mon ordre ». */
+  function startMoving() {
+    setMenu(null); setQuery(''); setMoving(true)
+    onReorder(listed.map((n) => n.notebook.id))
     choose('ordre')
+    screen.current?.scrollTo({ top: 0 })
   }
+  function stopMoving() { setMoving(false); setDrag(null) }
+
+  // La carte suit le stylet ; en la lâchant sur une autre, elle prend sa place.
+  const grab = (id: string) => (e: React.PointerEvent) => {
+    if (drag) return
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    setDrag({ id, pointer: e.pointerId, x: e.clientX, y: e.clientY, scroll: screen.current!.scrollTop, dx: 0, dy: 0, over: id })
+  }
+  function follow(e: React.PointerEvent) {
+    if (!drag || e.pointerId !== drag.pointer) return
+    const view = screen.current!, edge = view.getBoundingClientRect()
+    // Près du haut ou du bas, la liste défile pour atteindre les autres cartes.
+    if (e.clientY > edge.bottom - 70) view.scrollTop += 14
+    else if (e.clientY < edge.top + 70) view.scrollTop -= 14
+    const under = document.elementsFromPoint(e.clientX, e.clientY).map((el) => (el as HTMLElement).dataset.note).find((id) => id && id !== drag.id)
+    setDrag({ ...drag, dx: e.clientX - drag.x, dy: e.clientY - drag.y + view.scrollTop - drag.scroll, over: under ?? drag.id })
+  }
+  function drop(e: React.PointerEvent) {
+    if (!drag || e.pointerId !== drag.pointer) return
+    if (e.type === 'pointerup' && drag.over !== drag.id) {
+      const ids = listed.map((n) => n.notebook.id), to = ids.indexOf(drag.over)
+      ids.splice(ids.indexOf(drag.id), 1)
+      ids.splice(to, 0, drag.id)
+      onReorder(ids)
+    }
+    setDrag(null)
+  }
+
+  const movable = (n: (typeof all)[number]) => (
+    <div key={n.notebook.id} data-note={n.notebook.id} data-testid="movable"
+      className={'note-card movable' + (drag?.id === n.notebook.id ? ' held' : drag?.over === n.notebook.id ? ' target' : '')}
+      style={drag?.id === n.notebook.id ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : undefined}
+      onPointerDown={grab(n.notebook.id)} onPointerMove={follow} onPointerUp={drop} onPointerCancel={drop} onContextMenu={(e) => e.preventDefault()}>
+      <div className="open">
+        <Thumb page={n.cover} />
+        <b>{n.notebook.name}</b>
+        <small>{n.count} page{n.count > 1 ? 's' : ''}</small>
+      </div>
+    </div>
+  )
 
   const card = (n: (typeof all)[number]) => (
     <div className="note-card" key={n.notebook.id}>
@@ -119,7 +162,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   )
 
   return (
-    <div className={'home' + (beside ? ' beside' : '') + (backdrop ? ' pictured' : '')} style={backdrop} data-testid="home">
+    <div ref={screen} className={'home' + (beside ? ' beside' : '') + (backdrop ? ' pictured' : '')} style={backdrop} data-testid="home">
       <div className="home-head">
         <h1>Mes notes</h1>
         <input type="search" aria-label="Chercher dans mes notes" placeholder="Chercher dans mes notes" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -127,7 +170,13 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
         <button className="primary" onClick={onNew}>＋ Nouvelle note</button>
         <button onClick={onClose}>Reprendre</button>
       </div>
-      {!word && (
+      {moving && (
+        <div className="moving-bar" role="status">
+          <span>✋ Glissez une carte avec le stylet, puis lâchez-la à sa nouvelle place.</span>
+          <button className="primary" onClick={stopMoving}>Terminé</button>
+        </div>
+      )}
+      {!word && !moving && (
         <>
           <h2>Récentes</h2>
           <div className="recent" data-testid="recent">{all.slice(0, 4).map(card)}</div>
@@ -137,23 +186,12 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
         <h2>{word ? `${listed.length} résultat(s)` : `Toutes mes notes (${all.length})`}</h2>
         <button onClick={() => choose(sort === 'date' ? 'nom' : sort === 'nom' ? 'ordre' : 'date')}>Trier : {sort === 'ordre' ? 'mon ordre' : sort}</button>
       </div>
-      <div className="grid" data-testid="all-notes">{listed.map(card)}</div>
+      <div className="grid" data-testid="all-notes">{listed.map(moving ? movable : card)}</div>
       {chosen && (
         <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) setMenu(null) }}>
           <div className="dialog card-menu" role="dialog" aria-modal="true" aria-label={`Options de ${chosen.name}`}>
             <h2>{chosen.name}</h2>
-            {!word && (
-              <>
-                <b>Déplacer</b>
-                <div className="sci-row">
-                  <button onClick={() => move(chosen.id, () => 0)}>⏮ Au début</button>
-                  <button onClick={() => move(chosen.id, (i) => i - 1)}>◀ Avant</button>
-                  <button onClick={() => move(chosen.id, (i) => i + 1)}>Après ▶</button>
-                  <button onClick={() => move(chosen.id, () => listed.length)}>À la fin ⏭</button>
-                </div>
-                <small>Place {listed.findIndex((n) => n.notebook.id === chosen.id) + 1} sur {listed.length} dans « Toutes mes notes »</small>
-              </>
-            )}
+            <button onClick={startMoving}>✋ Déplacer</button>
             {library.folders.length > 0 && (
               <label>Ranger dans un dossier
                 <select value={chosen.folderId ?? ''} onChange={(e) => onFolder(chosen, e.target.value || null)}>
