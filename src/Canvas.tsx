@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { MM, uid, type Element, type Page, type PenTool, type Pt } from './model'
 import { bounds, dist, hits, lassoSelect, recognize, transform, cutStroke, type Ruler, type XY } from './geometry'
+import { changedArea, elementBox, overlaps, type Box } from './paint'
 import { drawInstrument, grab, protractor, ruler, snapper, square, turn, SQUARE, type Instrument, type Kind } from './instruments'
 import { drawElement, drawElements, drawPaper } from './render'
 import { imageFor, onAssetReady, pdfBackground } from './assets'
@@ -55,27 +56,54 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return c
   }
 
+  /** Ce qui est actuellement peint sur la feuille, pour ne refaire que ce qui a changé. */
+  const painted = useRef<{ key: unknown[]; els: Element[] } | null>(null)
+
   function drawBase() {
     if (!base.current) return
-    const c = ctx(base.current!), { page } = P.current, a = action.current?.a
+    const cv = base.current, c = cv.getContext('2d')!, d = window.devicePixelRatio || 1, v = view.current
+    const { page } = P.current, a = action.current?.a
+    const bg = page.bg ? imageFor(page.bg.asset) : null
+    const pdf = page.pdf ? pdfBackground(page.pdf.asset, page.pdf.index) : null
+    let els = a?.k === 'erase' || a?.k === 'move' || a?.k === 'scale' ? (a.k === 'erase' ? a.els : preview.current) : page.elements
+    const hidden = editingRef.current?.id
+    // Tout ce qui, en changeant, oblige à repeindre la feuille entière.
+    const key = [page.id, page.paper, page.bookmark, bg, pdf, hidden, v.s, v.x, v.y, d, cv.width, cv.height]
+    const last = painted.current
+    const area = !last || key.some((k, i) => k !== last.key[i]) ? 'all' : changedArea(last.els, els)
+    painted.current = { key, els }
+    if (area === 'none') return drawTop()
+
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    let box: Box | null = null
+    if (area !== 'all') {
+      // Zone à refaire, en pixels entiers de l'écran pour ne pas laisser de liseré.
+      const k = d * v.s
+      const x0 = Math.max(0, Math.floor(area[0] * k + d * v.x) - 2), y0 = Math.max(0, Math.floor(area[1] * k + d * v.y) - 2)
+      const x1 = Math.min(cv.width, Math.ceil(area[2] * k + d * v.x) + 2), y1 = Math.min(cv.height, Math.ceil(area[3] * k + d * v.y) + 2)
+      if (x1 <= x0 || y1 <= y0) { c.restore(); return drawTop() }
+      box = [(x0 - d * v.x) / k, (y0 - d * v.y) / k, (x1 - d * v.x) / k, (y1 - d * v.y) / k]
+      c.beginPath(); c.rect(x0, y0, x1 - x0, y1 - y0); c.clip()
+      c.clearRect(x0, y0, x1 - x0, y1 - y0)
+    } else c.clearRect(0, 0, cv.width, cv.height)
+    c.setTransform(d * v.s, 0, 0, d * v.s, d * v.x, d * v.y)
+
     drawPaper(c, page.paper)
-    if (page.bg) {
-      const img = imageFor(page.bg.asset)
-      if (img) c.drawImage(img, 0, 0, page.bg.width * MM, page.bg.height * MM)
-    }
+    if (page.bg && bg) c.drawImage(bg, 0, 0, page.bg.width * MM, page.bg.height * MM)
     if (page.pdf) {
-      const bg = pdfBackground(page.pdf.asset, page.pdf.index), w = page.paper.width * MM, h = page.paper.height * MM
-      if (bg) c.drawImage(bg, 0, 0, w, h)
+      const w = page.paper.width * MM, h = page.paper.height * MM
+      if (pdf) c.drawImage(pdf, 0, 0, w, h)
       else { c.fillStyle = '#64748b'; c.font = '20px system-ui'; c.fillText('Chargement du PDF…', 30, 50) }
     }
-    const els = a?.k === 'erase' || a?.k === 'move' || a?.k === 'scale' ? (a.k === 'erase' ? a.els : preview.current) : page.elements
-    const hidden = editingRef.current?.id
-    drawElements(c, hidden ? els.filter((e) => e.id !== hidden) : els)
+    if (hidden) els = els.filter((e) => e.id !== hidden)
+    drawElements(c, box ? els.filter((e) => overlaps(elementBox(e), box!)) : els)
     if (page.bookmark) {
       const x = page.paper.width * MM - 52
       c.fillStyle = page.bookmark.color
       c.beginPath(); c.moveTo(x, 0); c.lineTo(x + 30, 0); c.lineTo(x + 30, 66); c.lineTo(x + 15, 52); c.lineTo(x, 66); c.closePath(); c.fill()
     }
+    c.restore()
     drawTop()
   }
 
@@ -165,6 +193,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         cv.width = wrap.current!.clientWidth * d
         cv.height = wrap.current!.clientHeight * d
       }
+      painted.current = null // redimensionner efface le canevas
       // Un volet qui s'ouvre ou se ferme change la largeur : la feuille se recentre.
       const changed = width > 0 && width !== wrap.current!.clientWidth
       width = wrap.current!.clientWidth
@@ -177,7 +206,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return () => o.disconnect()
   }, [])
 
-  useEffect(() => onAssetReady(() => drawBase()), [])
+  useEffect(() => onAssetReady(() => { painted.current = null; drawBase() }), [])
 
   const { paper, id } = props.page
   useEffect(() => { setSel([]); setEditing(null); action.current = null; fit() }, [id, paper.width, paper.height])
@@ -242,8 +271,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   /** Renvoie le même tableau si rien n'est touché. Photos et post-it se suppriment par sélection. */
   function erase(els: Element[], w: XY) {
     let changed = false
+    const r = eraserRadius(), around: Box = [w[0] - r, w[1] - r, w[0] + r, w[1] + r]
     const out = els.flatMap((x): Element[] => {
-      if (x.type === 'image' || x.type === 'note') return [x]
+      // Le test rapide du rectangle écarte presque tous les traits d'une page chargée.
+      if (x.type === 'image' || x.type === 'note' || !overlaps(elementBox(x), around)) return [x]
       if (x.type === 'stroke' && !P.current.settings.wholeStroke) {
         const pieces = cutStroke(x, w, eraserRadius())
         if (!pieces) return [x]

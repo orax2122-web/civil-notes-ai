@@ -82,3 +82,16 @@ describe('gomme partielle', () => {
     expect(cutStroke(stroke, [100, 50], 10)).toBeNull()
   })
 })
+
+import { changedArea, elementBox } from '../src/paint'
+
+describe('redessin partiel', () => {
+  const s = (id: string, x: number) => ({ id, type: 'stroke' as const, tool: 'ball' as const, color: '#000', size: 2, pts: [[x, 10, 0.5], [x + 20, 30, 0.5]] as [number, number, number][] })
+  const a = s('a', 0), b = s('b', 100), c = s('c', 300)
+  it('ne refait que la zone des traits ajoutés ou retirés', () => {
+    expect(changedArea([a, b], [a, b])).toBe('none')
+    expect(changedArea([a, b], [a, b, c])).toEqual(elementBox(c))
+    expect(changedArea([a, b, c], [a, c])).toEqual(elementBox(b))
+    expect(changedArea([a, b], [b, a])).toBe('all')
+  })
+})

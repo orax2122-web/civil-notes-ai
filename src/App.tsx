@@ -13,6 +13,7 @@ import { PagesPanel } from './PagesPanel'
 import { Home, type HomeWallpaper } from './Home'
 import { bounds } from './geometry'
 import { THEMES } from './themes'
+import { beforeHandOver, isOwner } from './single'
 import { RecordingItem, clock, useRecorder } from './Audio'
 import { SciModule } from './sci/SciModule'
 import { backupAge, canShare, lastBackup, markBackup, needsBackup, shareFile } from './safety'
@@ -121,6 +122,8 @@ export default function App() {
 
   /** Toute modification passe ici : mise à jour de l'écran puis écriture immédiate sur l'appareil. */
   function mutate(fn: (l: Library) => Library) {
+    // Une autre fenêtre a pris la main : celle-ci ne doit plus rien écrire.
+    if (!isOwner()) return
     const prev = libRef.current, next = fn(prev)
     libRef.current = next
     setLib(next)
@@ -227,6 +230,14 @@ export default function App() {
     setPagesOpen(isDocument)
     if (isDocument) setSide(false)
   }, [notebook?.id, isDocument])
+
+  // Avant de céder la place à une autre fenêtre : finir le texte en cours, l'audio et les écritures.
+  useEffect(() => beforeHandOver(async () => {
+    (document.activeElement as HTMLElement | null)?.blur()
+    await new Promise((r) => setTimeout(r, 50))
+    await recorder.finish()
+    for (let i = 0; pending.current && i < 100; i++) await new Promise((r) => setTimeout(r, 50))
+  }))
 
   if (!lib || !page || !notebook) return <Loading />
 

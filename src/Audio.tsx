@@ -12,6 +12,7 @@ export function useRecorder(onDone: (pageId: string, r: Recording) => void, onEr
   const [now, setNow] = useState(0)
   const recorder = useRef<MediaRecorder | null>(null)
   const starting = useRef(false)
+  const saved = useRef<Promise<void>>(Promise.resolve())
 
   useEffect(() => {
     if (!state) return
@@ -31,6 +32,8 @@ export function useRecorder(onDone: (pageId: string, r: Recording) => void, onEr
       const media = new MediaRecorder(stream, { audioBitsPerSecond: 32000 })
       const chunks: Blob[] = [], since = Date.now()
       media.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
+      let finished = () => {}
+      saved.current = new Promise((done) => { finished = done })
       media.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop())
         recorder.current = null
@@ -41,6 +44,7 @@ export function useRecorder(onDone: (pageId: string, r: Recording) => void, onEr
           const asset = await addAsset(`${name}.${type.includes('mp4') ? 'm4a' : 'webm'}`, type, await new Blob(chunks, { type }).arrayBuffer())
           onDone(pageId, { id: uid(), asset: asset.id, name, seconds: Math.round((Date.now() - since) / 1000), at: since })
         } catch { onError('L’enregistrement n’a pas pu être sauvegardé.') }
+        finished()
       }
       media.start(1000)
       recorder.current = media
@@ -50,7 +54,9 @@ export function useRecorder(onDone: (pageId: string, r: Recording) => void, onEr
     } finally { starting.current = false }
   }
 
-  return { state, elapsed: state ? Math.max(0, (now - state.since) / 1000) : 0, start, stop: () => recorder.current?.stop() }
+  return { state, elapsed: state ? Math.max(0, (now - state.since) / 1000) : 0, start, stop: () => recorder.current?.stop(),
+    /** Arrête l'enregistrement en cours et attend qu'il soit sauvegardé. */
+    finish: async () => { if (recorder.current?.state === 'recording') recorder.current.stop(); await saved.current } }
 }
 
 export function RecordingItem({ recording, onRemove }: { recording: Recording; onRemove(): void }) {

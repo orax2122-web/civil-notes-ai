@@ -194,3 +194,7 @@ Rangement manuel (`Notebook.order`, tri « mon ordre »), dossier, renommage et 
 ## 0.35 : dossiers et corbeille sur « Mes notes »
 
 `HomeSide.tsx` ; `Notebook.deletedAt`, et `withoutTrash` masque la corbeille au reste de l'application (les sauvegardes l'incluent).
+
+## 0.36 : fenêtre unique et dessin partiel
+
+`single.tsx` (Web Locks : une seule fenêtre écrit) ; `paint.ts` (seule la zone modifiée de la feuille est redessinée).

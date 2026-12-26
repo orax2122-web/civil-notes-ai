@@ -1,0 +1,78 @@
+// Deux fenêtres ne s'écrasent pas ; le dessin partiel donne la même image qu'un dessin complet.
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH ?? 'playwright')
+const html = readFileSync(new URL('../dist/index.html', import.meta.url))
+const server = createServer((_, r) => r.setHeader('content-type', 'text/html; charset=utf-8').end(html)).listen(0)
+const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
+const context = await browser.newContext({ viewport: { width: 1250, height: 730 }, permissions: ['microphone'] })
+const errors = []
+const open = async () => {
+  const page = await context.newPage()
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.addInitScript(() => localStorage.setItem('cn:home', 'false'))
+  await page.goto(`http://localhost:${server.address().port}/`)
+  await page.getByText('✓ Enregistré').waitFor()
+  const cdp = await context.newCDPSession(page)
+  const click = (name) => page.getByRole('button', { name, exact: true }).click()
+  const stroke = async (...points) => {
+    await page.bringToFront()
+    const box = await page.getByTestId('canvas').boundingBox()
+    const pen = (type, [x, y], buttons) => cdp.send('Input.dispatchMouseEvent', { type, x: box.x + x, y: box.y + y, button: 'left', buttons, pointerType: 'pen', force: 0.6 })
+    await pen('mousePressed', points[0], 1)
+    for (let i = 1; i < points.length; i++) for (let k = 1; k <= 10; k++) await pen('mouseMoved', [points[i - 1][0] + ((points[i][0] - points[i - 1][0]) * k) / 10, points[i - 1][1] + ((points[i][1] - points[i - 1][1]) * k) / 10], 1)
+    await pen('mouseReleased', points.at(-1), 0)
+  }
+  return { page, click, stroke }
+}
+const stored = async (page) => {
+  await page.waitForTimeout(600)
+  return page.evaluate(() => new Promise((res) => {
+    indexedDB.open('civil-notes-ai').onsuccess = (e) => { e.target.result.transaction('pages').objectStore('pages').getAll().onsuccess = (x) => res(x.target.result[0]) }
+  }))
+}
+
+// La seconde fenêtre prend la main ; la première termine son enregistrement et s'arrête d'écrire.
+const first = await open()
+await first.stroke([200, 200], [500, 200])
+await first.click('Insertion'); await first.click('Enregistrer l’audio'); await first.page.waitForTimeout(1500)
+const second = await open()
+await first.page.getByText('ouverte dans une autre fenêtre').waitFor()
+assert.equal((await stored(second.page)).audio?.length, 1, 'audio sauvegardé avant de céder la place')
+await second.stroke([200, 300], [500, 300])
+assert.equal((await stored(second.page)).elements.length, 2, 'les deux traits sont là')
+// Retour à la première : elle relit tout.
+await first.page.bringToFront(); await first.click('Utiliser ici'); await first.page.getByText('✓ Enregistré').waitFor()
+await second.page.getByText('ouverte dans une autre fenêtre').waitFor()
+await first.stroke([200, 400], [500, 400])
+assert.equal((await stored(first.page)).elements.length, 3)
+await second.page.close()
+
+// Dessin partiel : après écriture, gomme, annulation et surlignage, l'image égale un dessin complet.
+const { page, click, stroke } = first
+await click('Accueil'); await click('Stylo')
+for (let i = 0; i < 6; i++) await stroke([150 + i * 90, 120], [210 + i * 90, 380], [260 + i * 90, 160])
+await click('Surligneur'); await stroke([160, 250], [700, 260])
+await click('Gomme'); await stroke([150, 230], [720, 300])
+await click('Annuler'); await click('Rétablir')
+await stroke([400, 130], [420, 400])
+await click('Stylo'); await stroke([300, 300], [600, 330])
+await page.waitForTimeout(700)
+const pixels = () => page.getByTestId('canvas').evaluate((e) => e.querySelector('canvas').toDataURL())
+const partial = await pixels()
+await page.reload(); await page.getByText('✓ Enregistré').waitFor(); await page.waitForTimeout(700)
+const full = await pixels()
+const differing = await page.evaluate(async ([a, b]) => {
+  const read = async (url) => { const i = new Image(); i.src = url; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return g.getImageData(0, 0, c.width, c.height).data }
+  const [x, y] = [await read(a), await read(b)]
+  let n = 0
+  for (let i = 0; i < x.length; i += 4) if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 60) n++
+  return n
+}, [partial, full])
+assert.ok(differing < 50, `dessin partiel fidèle (${differing} pixels différents)`)
+
+assert.deepEqual(errors, [])
+console.log('E2E fenêtre unique et dessin : OK')
+await browser.close(); server.close()

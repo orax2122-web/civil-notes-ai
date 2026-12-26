@@ -1,8 +1,9 @@
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { SingleWindow } from './single'
 import './style.css'
 
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(<SingleWindow><App /></SingleWindow>)
 
 // Hors claude.ai, l'application installée fonctionne aussi hors connexion.
 if (import.meta.env.PROD && !(window as any).claude && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
