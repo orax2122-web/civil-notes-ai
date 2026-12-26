@@ -73,6 +73,23 @@ const differing = await page.evaluate(async ([a, b]) => {
 }, [partial, full])
 assert.ok(differing < 50, `dessin partiel fidèle (${differing} pixels différents)`)
 
+// Poignée des dossiers : tirer à droite élargit, pousser à gauche rabat, le choix est retenu.
+await page.getByRole('button', { name: 'Mes notes', exact: true }).click()
+const side = page.locator('.home-side'), grip = page.locator('.side-grip')
+const pull = async (dx) => {
+  const g = await grip.boundingBox(), x = g.x + g.width / 2, y = g.y + g.height / 2
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y, { steps: 8 }); await page.mouse.up()
+}
+const width = async () => (await side.boundingBox()).width
+await pull(120); assert.ok(Math.abs((await width()) - 370) < 25, 'élargi')
+await pull(-340); assert.equal(await side.count(), 0, 'rabattu')
+await pull(300); assert.ok((await width()) > 250, 'tiré')
+await grip.click(); assert.equal(await side.count(), 0, 'un toucher rabat')
+await page.reload(); await page.getByText('✓ Enregistré').waitFor()
+await page.getByRole('button', { name: 'Mes notes', exact: true }).click(); await grip.waitFor()
+assert.equal(await side.count(), 0, 'choix retenu')
+await grip.click(); assert.equal(await side.count(), 1)
+
 assert.deepEqual(errors, [])
 console.log('E2E fenêtre unique et dessin : OK')
 await browser.close(); server.close()

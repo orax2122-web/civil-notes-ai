@@ -4,6 +4,7 @@ import { renderPage } from './export'
 import { fold, search, type Folder, type Library, type Notebook, type Page } from './model'
 import { HomeSide, folderTree, type View } from './HomeSide'
 import { folderLabel } from './program'
+import { Grip, useSidePanel } from './Grip'
 
 // Les vignettes sont préparées une par une et gardées tant que la page ne change pas.
 const thumbs = new Map<string, string>()
@@ -97,7 +98,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   const screen = useRef<HTMLDivElement>(null)
   const choose = (s: Sort) => { setSort(s); try { localStorage.setItem('cn:sort', s) } catch { /* facultatif */ } }
   const [picked, setView] = useState<View>('all')
-  const [panel, setPanel] = useState(() => innerWidth > 900)
+  const side = useSidePanel()
   // Un dossier supprimé ramène à toutes les notes.
   const view = ['all', 'fav', 'trash'].includes(picked) || library.folders.some((f) => f.id === picked) ? picked : 'all'
   const all = notes(library)
@@ -105,7 +106,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   const inFolder = (id: string) => { const ids = folderTree(library.folders, id); return all.filter((n) => n.notebook.folderId && ids.has(n.notebook.folderId)) }
   const shown = view === 'all' ? all : view === 'fav' ? all.filter((n) => n.notebook.favorite) : view === 'trash' ? trashed : inFolder(view)
   const title = view === 'all' ? 'Toutes mes notes' : view === 'fav' ? 'Favoris' : view === 'trash' ? 'Corbeille' : folderLabel(library.folders, library.folders.find((f) => f.id === view)!)
-  function show(v: View) { setView(v); setMoving(false); setQuery(''); if (innerWidth <= 900) setPanel(false) }
+  function show(v: View) { setView(v); setMoving(false); setQuery(''); if (innerWidth <= 900) side.setOpen(false) }
   const word = fold(query.trim())
   const found = new Set(search(library, query).map((r) => r.notebook.id))
   const arrange = (list: typeof all) => {
@@ -200,14 +201,15 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   )
 
   return (
-    <div className={'home' + (beside ? ' beside' : '') + (backdrop ? ' pictured' : '')} style={backdrop} data-testid="home">
-      {panel && (
+    <div className={'home' + (beside ? ' beside' : '') + (backdrop ? ' pictured' : '')} style={{ ...backdrop, ...(side.width ? { ['--side' as string]: `${side.width}px` } : {}) }} data-testid="home">
+      {side.open && (
         <HomeSide view={view} folders={library.folders} onView={show} onSettings={onSettings} onNewFolder={onNewFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder}
           counts={{ all: all.length, fav: all.filter((n) => n.notebook.favorite).length, trash: trashed.length, folder: (id) => inFolder(id).length }} />
       )}
+      <Grip panel={side} />
       <div className="home-main" ref={screen}>
       <div className="home-head">
-        <button aria-label="Afficher les dossiers" aria-pressed={panel} onClick={() => setPanel(!panel)}>☰</button>
+        <button aria-label="Afficher les dossiers" aria-pressed={side.open} onClick={() => side.choose(!side.open)}>☰</button>
         <h1>Mes notes</h1>
         <input type="search" aria-label="Chercher dans mes notes" placeholder="Chercher dans mes notes" value={query} onChange={(e) => setQuery(e.target.value)} />
         <button onClick={onImport}>📥 Importer</button>
