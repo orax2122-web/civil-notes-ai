@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { MM, uid, type Element, type Page, type PenTool, type Pt } from './model'
 import { bounds, dist, hits, lassoSelect, recognize, transform, type Ruler, type XY } from './geometry'
 import { drawInstrument, grab, protractor, ruler, snapper, square, turn, SQUARE, type Instrument, type Kind } from './instruments'
-import { drawElement, drawElements, drawPaper, drawWallpaper } from './render'
+import { drawElement, drawElements, drawPaper } from './render'
 import { imageFor, onAssetReady, pdfBackground } from './assets'
 
 export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand' | 'capture'
@@ -58,10 +58,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (!base.current) return
     const c = ctx(base.current!), { page } = P.current, a = action.current?.a
     drawPaper(c, page.paper)
-    if (page.wallpaper) {
-      const img = imageFor(page.wallpaper.asset)
-      if (img) drawWallpaper(c, page.paper, img, page.wallpaper)
-    }
     if (page.bg) {
       const img = imageFor(page.bg.asset)
       if (img) c.drawImage(img, 0, 0, page.bg.width * MM, page.bg.height * MM)

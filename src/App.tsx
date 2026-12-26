@@ -9,7 +9,7 @@ import { makeBackup, restoreAssets } from './backup'
 import { ImageEditor } from './ImageEditor'
 import { Calculator } from './Calculator'
 import { SearchWindow } from './SearchWindow'
-import { Home } from './Home'
+import { Home, type HomeWallpaper } from './Home'
 import { bounds } from './geometry'
 import { THEMES } from './themes'
 import { SciModule } from './sci/SciModule'
@@ -152,6 +152,8 @@ export default function App() {
   useEffect(() => { setPref('settings', settings) }, [settings])
   useEffect(() => { setPref('home', homeAtStart) }, [homeAtStart])
   useEffect(() => { setPref('dark', dark); document.documentElement.dataset.theme = dark ? 'dark' : 'light' }, [dark])
+  const [homeWallpaper, setHomeWallpaper] = useState<HomeWallpaper | null>(() => pref('homeWallpaper', null))
+  useEffect(() => { setPref('homeWallpaper', homeWallpaper) }, [homeWallpaper])
   const [palette, setPalette] = useState<string>(() => pref('palette', 'slate'))
   const [darkPaper, setDarkPaper] = useState<boolean>(() => pref('darkPaper', false))
   useEffect(() => { setPref('palette', palette); document.documentElement.dataset.palette = palette }, [palette])
@@ -388,23 +390,15 @@ export default function App() {
     }
   }
 
-  async function setWallpaper(f: File) {
-    const target = page!
+  async function chooseHomeWallpaper(f: File) {
     try {
       const photo = await preparePhoto(f)
       const asset = await addAsset(f.name || 'fond.jpg', 'image/jpeg', photo.data)
-      // Pâle par défaut, pour que l'écriture reste lisible.
-      patchPage(target.id, { wallpaper: { asset: asset.id, fit: target.wallpaper?.fit ?? 'cover', opacity: target.wallpaper?.opacity ?? 0.4 } })
+      setHomeWallpaper({ asset: asset.id, opacity: homeWallpaper?.opacity ?? 0.7 })
+      setHome(true)
     } catch {
       setNotice('Cette image ne peut pas être lue.')
     }
-  }
-
-  /** Donne à toutes les pages écrites du cahier le même fond que la page courante (ou le retire). */
-  function wallpaperEverywhere() {
-    const wallpaper = page!.wallpaper, ids = new Set(notebook!.pageIds)
-    mutate((l) => ({ ...l, pages: l.pages.map((p) => (ids.has(p.id) && !p.pdf && !p.bg && !p.sheet ? { ...p, wallpaper, updatedAt: Date.now() } : p)) }))
-    setNotice('Fond appliqué à tout le cahier.')
   }
 
   /** Place le résultat d'un outil sous le contenu existant, ou sur une nouvelle page. */
@@ -658,7 +652,7 @@ export default function App() {
         <button aria-label="Favori page" aria-pressed={page.favorite} onClick={() => patchPage(page.id, { favorite: !page.favorite })}>{page.favorite ? '★' : '☆'}</button>
       </header>
 
-      <input ref={wallpaperInput} data-testid="wallpaper-input" type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setWallpaper(f); e.target.value = '' }} />
+      <input ref={wallpaperInput} data-testid="wallpaper-input" type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) chooseHomeWallpaper(f); e.target.value = '' }} />
       <input ref={photoInput} data-testid="photo-input" type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = '' }} />
       <input ref={imageInput} data-testid="image-input" type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = '' }} />
       <input ref={officeInput} data-testid="office-input" type="file" accept=".docx,.xlsx,.pptx,.csv,.doc,.xls,.ppt,.pdf" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; importOffice(f) }} />
@@ -698,7 +692,7 @@ export default function App() {
         ))}
         {ribbon === 'insert' && (
           <>
-            {group('Pages', command('📄', 'Page vierge', () => insertPage({ ...newPage(notebook.id, page.paper), wallpaper: page.wallpaper }, index + 1)))}
+            {group('Pages', command('📄', 'Page vierge', () => insertPage(newPage(notebook.id, page.paper), index + 1)))}
             {group('Fichiers', <>
               {command('📥', 'Importer', () => officeInput.current!.click())}
               {!page.sheet && command('📷', 'Photo', () => photoInput.current!.click())}
@@ -751,20 +745,17 @@ export default function App() {
         )}
         {ribbon === 'options' && (
           <>
-            {!page.sheet && !page.pdf && !page.bg && group('Arrière-plan', <>
-              {command('🏞', page.wallpaper ? 'Changer l’image' : 'Image de fond', () => wallpaperInput.current!.click())}
-              {page.wallpaper && <div data-stay className="wallpaper-settings">
-                <label>Intensité
-                  <input type="range" aria-label="Intensité de l’image de fond" min={10} max={100} step={5} value={Math.round(page.wallpaper.opacity * 100)} onChange={(e) => patchPage(page.id, { wallpaper: { ...page.wallpaper!, opacity: Number(e.target.value) / 100 } })} />
-                </label>
-                <button aria-pressed={page.wallpaper.fit === 'cover'} title="L’image couvre toute la feuille" onClick={() => patchPage(page.id, { wallpaper: { ...page.wallpaper!, fit: 'cover' } })}>Remplir</button>
-                <button aria-pressed={page.wallpaper.fit === 'contain'} title="L’image est visible en entier" onClick={() => patchPage(page.id, { wallpaper: { ...page.wallpaper!, fit: 'contain' } })}>Entière</button>
-              </div>}
-              {page.wallpaper && <>
-                <button onClick={wallpaperEverywhere}>Tout le cahier</button>
-                <button onClick={() => patchPage(page.id, { wallpaper: undefined })}>Retirer le fond</button>
+            <div data-stay className="contents">{group('Fond de « Mes notes »', <>
+              {command('🏞', homeWallpaper ? 'Changer l’image' : 'Image de fond', () => wallpaperInput.current!.click())}
+              {homeWallpaper && <>
+                <div className="wallpaper-settings">
+                  <label>Intensité
+                    <input type="range" aria-label="Intensité de l’image de fond" min={10} max={100} step={5} value={Math.round(homeWallpaper.opacity * 100)} onChange={(e) => { setHomeWallpaper({ ...homeWallpaper, opacity: Number(e.target.value) / 100 }); setHome(true) }} />
+                  </label>
+                </div>
+                <button onClick={() => setHomeWallpaper(null)}>Retirer le fond</button>
               </>}
-            </>)}
+            </>)}</div>
             {group('Page', command('▦', 'Modèle de page', () => (page.pdf || page.bg || page.sheet ? setNotice('Le format d’une page importée ne se change pas.') : setDialog({ kind: 'paper' }))))}
             <div data-stay className="contents">{group('Thème', <>
               {command(dark ? '☀️' : '🌙', dark ? 'Mode clair' : 'Mode sombre', () => setDark(!dark))}
@@ -795,7 +786,7 @@ export default function App() {
 
       <div className="body">
         {home && (
-          <Home library={lib} beside={side && tab === 'file'} onClose={() => setHome(false)}
+          <Home library={lib} wallpaper={homeWallpaper} beside={side && tab === 'file'} onClose={() => setHome(false)}
             onOpen={(id) => { open(id); setHome(false) }}
             onNew={() => addNotebook(null, () => setHome(false))}
             onImport={() => { setHome(false); officeInput.current!.click() }}
@@ -915,7 +906,7 @@ export default function App() {
         <span data-testid="pageno">Page {index + 1} / {notebook.pageIds.length}</span>
         <button aria-label="Page suivante" disabled={index === notebook.pageIds.length - 1} onClick={() => open(notebook.pageIds[index + 1])}>›</button>
         <span className="sep" />
-        <button onClick={() => insertPage({ ...newPage(notebook.id, page.paper), wallpaper: page.wallpaper }, index + 1)}>+ Page</button>
+        <button onClick={() => insertPage(newPage(notebook.id, page.paper), index + 1)}>+ Page</button>
         <button onClick={() => insertPage({ ...page, id: uid(), favorite: false, updatedAt: Date.now(), elements: page.elements.map((e) => ({ ...e, id: uid() })), bookmark: undefined }, index + 1)}>Dupliquer</button>
         <button aria-label="Avancer la page" onClick={() => reorder(-1)}>⇤</button>
         <button aria-label="Reculer la page" onClick={() => reorder(1)}>⇥</button>

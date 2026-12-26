@@ -175,5 +175,5 @@ Figures dessinées en SVG (`shapes.ts`), feuilles A4 générées en image (`form
 
 ## 0.28 : onglet Options et image de fond
 
-`page.wallpaper` (image, ajustement, intensité), inclus dans les exports et les sauvegardes. Les réglages ont quitté Affichage pour Options.
+L'image de fond ne s'affiche que derrière « Mes notes » (préférence locale depuis 0.29, hors sauvegarde). Les réglages ont quitté Affichage pour Options.
 Thèmes sombres : attribut `data-palette` (`themes.ts`, `style.css`) ; « Feuille sombre » est un filtre d'affichage seulement.

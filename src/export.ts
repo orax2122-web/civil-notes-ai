@@ -2,7 +2,7 @@ import { BlendMode, PDFDocument, PDFHexString, PDFName, degrees } from 'pdf-lib'
 import { imageFor, loadImage, renderPdfPage } from './assets'
 import { getAsset } from './db'
 import { MM, type Element, type Page } from './model'
-import { drawElement, drawElements, drawPaper, drawWallpaper, isHighlight } from './render'
+import { drawElement, drawElements, drawPaper, isHighlight } from './render'
 
 const PT = 72 / 25.4
 
@@ -19,15 +19,13 @@ const bytes = async (cv: HTMLCanvasElement, type: string) => {
   return new Uint8Array(await b.arrayBuffer())
 }
 
-const preload = (page: Page) => Promise.all([page.bg?.asset, page.wallpaper?.asset, ...page.elements.map((e) => (e.type === 'image' ? e.asset : undefined))].flatMap((id) => (id ? [loadImage(id)] : [])))
+const preload = (page: Page) => Promise.all([page.bg?.asset, ...page.elements.map((e) => (e.type === 'image' ? e.asset : undefined))].flatMap((id) => (id ? [loadImage(id)] : [])))
 
 /** Page entière en image : fond (papier ou PDF) et annotations. */
 export async function renderPage(page: Page, k = 2) {
   await preload(page)
   const { cv, c } = canvas(page, k)
   drawPaper(c, page.paper)
-  const wallpaper = page.wallpaper && imageFor(page.wallpaper.asset)
-  if (wallpaper) drawWallpaper(c, page.paper, wallpaper, page.wallpaper!)
   const bg = page.bg && imageFor(page.bg.asset)
   if (bg) c.drawImage(bg, 0, 0, page.bg!.width * MM, page.bg!.height * MM)
   if (page.pdf) c.drawImage(await renderPdfPage(page.pdf.asset, page.pdf.index), 0, 0, page.paper.width * MM, page.paper.height * MM)

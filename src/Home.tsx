@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { getAsset } from './db'
 import { renderPage } from './export'
 import { fold, search, type Library, type Notebook, type Page } from './model'
 
@@ -38,14 +39,32 @@ export function notes(lib: Library) {
     const last = pages.reduce((a, b) => (b.updatedAt > a.updatedAt ? b : a))
     // La vignette sert de couverture : première page qui contient quelque chose.
     const ordered = notebook.pageIds.flatMap((id) => pages.find((p) => p.id === id) ?? [])
-    const cover = ordered.find((p) => p.elements.length || p.pdf || p.bg || p.sheet || p.wallpaper) ?? last
+    const cover = ordered.find((p) => p.elements.length || p.pdf || p.bg || p.sheet) ?? last
     return [{ notebook, page: last, cover, count: pages.length, at: Math.max(last.updatedAt, notebook.updatedAt) }]
   }).sort((a, b) => b.at - a.at)
 }
 
-interface Props { library: Library; beside: boolean; onOpen(pageId: string): void; onNew(): void; onImport(): void; onFavorite(n: Notebook): void; onClose(): void }
+/** Image choisie pour le fond de cet écran, et son intensité (0 à 1). */
+export interface HomeWallpaper { asset: string; opacity: number }
 
-export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onClose }: Props) {
+function useBackdrop(wallpaper?: HomeWallpaper | null) {
+  const [url, setUrl] = useState('')
+  useEffect(() => {
+    let made = '', gone = false
+    setUrl('')
+    if (wallpaper) getAsset(wallpaper.asset).then((a) => { if (a && !gone) setUrl((made = URL.createObjectURL(new Blob([a.data], { type: a.type })))) })
+    return () => { gone = true; if (made) URL.revokeObjectURL(made) }
+  }, [wallpaper?.asset])
+  if (!wallpaper || !url) return undefined
+  // Un voile de la couleur du thème règle l'intensité et garde le texte lisible.
+  const veil = `color-mix(in srgb, var(--bg) ${Math.round((1 - wallpaper.opacity) * 100)}%, transparent)`
+  return { backgroundImage: `linear-gradient(${veil}, ${veil}), url("${url}")` }
+}
+
+interface Props { library: Library; beside: boolean; onOpen(pageId: string): void; onNew(): void; onImport(): void; onFavorite(n: Notebook): void; onClose(): void; wallpaper?: HomeWallpaper | null }
+
+export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onClose, wallpaper }: Props) {
+  const backdrop = useBackdrop(wallpaper)
   const [query, setQuery] = useState('')
   const [byName, setByName] = useState(false)
   const all = notes(library)
@@ -66,7 +85,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   )
 
   return (
-    <div className={beside ? 'home beside' : 'home'} data-testid="home">
+    <div className={'home' + (beside ? ' beside' : '') + (backdrop ? ' pictured' : '')} style={backdrop} data-testid="home">
       <div className="home-head">
         <h1>Mes notes</h1>
         <input type="search" aria-label="Chercher dans mes notes" placeholder="Chercher dans mes notes" value={query} onChange={(e) => setQuery(e.target.value)} />

@@ -123,26 +123,20 @@ for (const [name, offset] of [['Équerre', 100], ['Rapporteur', 80]]) {
   await click(name); await click('Règle')
 }
 
-// Image de fond : choisie, réglée, reprise par la page suivante, puis retirée.
+// Image de fond : seulement derrière « Mes notes », réglée puis retirée.
 {
-  const pages = () => page.evaluate(() => new Promise((res) => {
-    indexedDB.open('civil-notes-ai').onsuccess = (e) => { e.target.result.transaction('pages').objectStore('pages').getAll().onsuccess = (x) => res(x.target.result) }
-  }))
-  const marked = async () => { await page.waitForTimeout(700); return (await pages()).filter((p) => p.wallpaper) }
   const png = await page.evaluate(() => { const cv = document.createElement('canvas'); cv.width = 400; cv.height = 300; const g = cv.getContext('2d'); const f = g.createLinearGradient(0, 0, 400, 300); f.addColorStop(0, '#0ea5e9'); f.addColorStop(1, '#16a34a'); g.fillStyle = f; g.fillRect(0, 0, 400, 300); return cv.toDataURL().split(',')[1] })
-  await click('+ Page'); await click('Options')
+  await click('Options')
   await page.getByTestId('wallpaper-input').setInputFiles({ name: 'fond.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
-  await click('Entière')
-  await page.getByLabel('Intensité de l’image de fond').fill('60')
-  let found = await marked()
-  assert.equal(found.length, 1); assert.deepEqual([found[0].wallpaper.fit, found[0].wallpaper.opacity], ['contain', 0.6])
+  const home = page.getByTestId('home'), look = () => home.evaluate((e) => getComputedStyle(e).backgroundImage)
+  await page.locator('.home.pictured').waitFor()
+  await page.getByLabel('Intensité de l’image de fond').fill('50')
+  assert.match(await look(), /blob:/)
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/fond.png` })
-  await click('+ Page')
-  assert.equal((await marked()).length, 2, 'la nouvelle page garde le fond')
   await click('Retirer le fond')
-  assert.equal((await marked()).length, 1)
-  for (let i = 0; i < 2; i++) { await click('Supprimer la page'); await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click(); await page.waitForTimeout(300) }
-  await click('Accueil'); await click('Stylo')
+  assert.equal(await look(), 'none')
+  assert.ok(await home.isVisible(), 'on reste sur Mes notes')
+  await click('Reprendre'); await click('Accueil'); await click('Stylo')
 }
 
 // Thèmes sombres : la palette et la feuille sombre s'appliquent puis se retirent.
