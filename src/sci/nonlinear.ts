@@ -11,7 +11,7 @@ export function check(lines: string[], constants: string[]) {
     const where = `Équation ${i + 1} : `
     if (s.split('=').length !== 2 || s.split('=').some((x) => !x.trim())) throw new Error(where + 'écrivez une égalité.')
     // Seuls ces caractères passent : pas de « _ » ni de point hors d'un nombre.
-    if (!/^[0-9A-Za-z+\-*/^().= ]+$/.test(s) || /\.(?!\d)/.test(s)) throw new Error(where + 'caractère non accepté.')
+    if (!/^[0-9A-Za-z+\-*/^().=! ]+$/.test(s) || /\.(?!\d)/.test(s)) throw new Error(where + 'caractère non accepté.')
     for (const word of s.match(/[A-Za-z]+\d*/g) ?? []) {
       let rest = word
       while (rest) {

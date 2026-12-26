@@ -1,7 +1,8 @@
 // Moteur Python (SymPy, NumPy) : chargé à la demande, dans un fil séparé.
 import { loadPyodide } from '../pyodide/pyodide.mjs'
 
-const CALLS = { nonlinear: 'solve_json', equation: 'equation_json', matrix: 'matrix_json' }
+const CALLS = { nonlinear: 'solve_json', equation: 'equation_json', matrix: 'matrix_json', analysis: 'analysis_json' }
+const NEEDS = { analysis: ['equation'] }
 let ready
 const loaded = new Set()
 const start = () => (ready ??= (async () => {
@@ -12,6 +13,7 @@ const start = () => (ready ??= (async () => {
 
 /** Chaque fichier Python vit dans son propre espace de noms. */
 async function moduleFor(py, type) {
+  for (const other of NEEDS[type] ?? []) await moduleFor(py, other)
   if (!loaded.has(type)) {
     const response = await fetch(new URL(`${type}.py`, self.location.href))
     if (!response.ok) throw new Error('Fichier du moteur introuvable : une connexion est nécessaire au premier usage.')

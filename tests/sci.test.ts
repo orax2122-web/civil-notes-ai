@@ -3,6 +3,7 @@ import { METHODS, solveLinear, type Method } from '../src/sci/linear'
 import { NotLinear, parseSystem } from '../src/sci/parse'
 import { prepare } from '../src/sci/nonlinear'
 import { prepareEquation } from '../src/sci/equation'
+import { OPERATIONS, prepareAnalysis } from '../src/sci/analysis'
 import { compute, parseMatrix } from '../src/sci/matrix'
 
 const values = (lines: string[], m: Method = 'gauss') => Object.fromEntries(solveLinear(lines, m).values.map((v) => [v.name, v.exact]))
@@ -80,5 +81,17 @@ describe('équations', () => {
     expect(prepareEquation('z^2 + i = 0').variable).toBe('z')
     expect(() => prepareEquation('x + y = 2')).toThrow('Plusieurs inconnues')
     expect(prepare(['e^x + y = 2', 'x = y']).variables).toEqual(['x', 'y'])
+  })
+})
+
+describe('saisie de l’analyse', () => {
+  it('accepte chaque exemple proposé', () => {
+    for (const [op, o] of Object.entries(OPERATIONS)) expect(() => prepareAnalysis(op, Object.fromEntries(o.fields.map((f) => [f.key, f.value])))).not.toThrow()
+  })
+  it('refuse les saisies non valides', () => {
+    expect(() => prepareAnalysis('derive', { f: '', var: 'x', order: '1' })).toThrow('case vide')
+    expect(() => prepareAnalysis('derive', { f: 'x', var: 'xy', order: '1' })).toThrow('une seule lettre')
+    expect(() => prepareAnalysis('derive', { f: 'x.__class__', var: 'x', order: '1' })).toThrow('non accepté')
+    expect(prepareAnalysis('series', { f: '1/n!', var: 'n', a: '0', b: '∞' })).toEqual({ f: '1/n!', var: 'n', a: '0', b: '∞' })
   })
 })

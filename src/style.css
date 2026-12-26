@@ -212,3 +212,9 @@ footer[hidden] { display:none; }
 .sci-matrix > div { display:grid; gap:6px; width:max-content; }
 .sci-matrix input { width:100%; min-height:44px; font-size:18px; text-align:center; }
 .sci-bound { display:flex; gap:6px; align-items:center; } .sci-bound input { width:76px; }
+
+.sci-fields { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+.sci-fields label { display:flex; flex-direction:column; gap:3px; font-size:13px; }
+.sci-fields label.wide { width:100%; max-width:640px; }
+.sci-fields input, .sci-fields select { min-height:44px; font-size:18px; width:150px; }
+.sci-fields .wide input { width:100%; }

@@ -8,10 +8,12 @@ import { solveNonlinear } from './nonlinear'
 import { NotLinear } from './parse'
 import { Equations, equationDraft } from './Equations'
 import { Matrices, matrixDraft, type MatrixData } from './Matrices'
+import { Analysis, analysisDraft, type AnalysisData } from './Analysis'
+import { OPERATIONS as ANALYSIS, type Group } from './analysis'
 import { Actions, Frac, Keys, Levels, Steps, Table, type Level } from './ui'
 
-interface Entry { id: string; at: number; equations: string[]; kind: 'linear' | 'nonlinear' | 'equation' | 'matrix'; method: string; summary: string; data?: MatrixData }
-type Section = 'systems' | 'equations' | 'matrices' | 'tools' | 'history'
+interface Entry { id: string; at: number; equations: string[]; kind: 'linear' | 'nonlinear' | 'equation' | 'matrix' | 'analysis'; method: string; summary: string; data?: MatrixData | AnalysisData }
+type Section = 'systems' | 'equations' | 'matrices' | Group | 'tools' | 'history'
 type Result = { kind: 'linear'; value: Solved } | { kind: 'nonlinear'; value: Awaited<ReturnType<typeof solveNonlinear>> }
 
 const EXAMPLES = ['2x + 3y = 12', '4x − y = 5', 'x + y + z = 6', '', '']
@@ -46,7 +48,7 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
   const lines = state.lines.slice(0, state.n)
   const edit = (i: number, value: string) => { update({ lines: state.lines.map((l, k) => (k === i ? value : l)) }); setResult(null); setError('') }
 
-  async function remember(kind: Entry['kind'], method: string, summary: string, equations = lines, data?: MatrixData) {
+  async function remember(kind: Entry['kind'], method: string, summary: string, equations = lines, data?: MatrixData | AnalysisData) {
     const all = await allHistory<Entry>().catch(() => [] as Entry[])
     const same = all.find((e) => e.kind === kind && e.method === method && e.equations.join('\n') === equations.join('\n'))
     await putHistory({ id: same?.id ?? uid(), at: Date.now(), equations, kind, method, summary, data } satisfies Entry).then(refresh, () => {})
@@ -54,7 +56,12 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
 
   function reuse(e: Entry) {
     if (e.kind === 'equation') { equationDraft.equation = e.equations[0]; setSection('equations') }
-    else if (e.kind === 'matrix' && e.data) { Object.assign(matrixDraft, e.data); setSection('matrices') }
+    else if (e.kind === 'matrix' && e.data) { Object.assign(matrixDraft, e.data as MatrixData); setSection('matrices') }
+    else if (e.kind === 'analysis' && e.data) {
+      const data = e.data as AnalysisData, group = ANALYSIS[data.op].group
+      analysisDraft[group] = data
+      setSection(group)
+    }
     else {
       update({ section: 'systems', n: Math.min(5, Math.max(2, e.equations.length)), lines: [...e.equations, '', '', '', '', ''].slice(0, 5), method: (Object.keys(METHODS) as Method[]).find((k) => METHODS[k] === e.method) ?? state.method })
       setResult(null); setError('')
@@ -93,11 +100,14 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
       </div>
       <div className="sci-tabs" role="tablist">
         <button onClick={onCalculator}>🧮 Calculatrice</button>
-        {([['systems', 'Systèmes d’équations'], ['equations', 'Équations'], ['matrices', 'Matrices'], ['tools', 'Autres calculs'], ['history', `Historique (${entries.length})`]] as [Section, string][]).map(([id, label]) => (
+        {([['systems', 'Systèmes d’équations'], ['equations', 'Équations'], ['matrices', 'Matrices'], ['derivatives', 'Dérivées'], ['integrals', 'Intégrales'], ['limits', 'Limites et séries'], ['tools', 'Autres calculs'], ['history', `Historique (${entries.length})`]] as [Section, string][]).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={section === id} onClick={() => setSection(id)}>{label}</button>
         ))}
       </div>
 
+      {(section === 'derivatives' || section === 'integrals' || section === 'limits') && (
+        <Analysis key={section} group={section} level={state.level} setLevel={setLevel} onInsert={onInsert} onSaved={(data, l, summary) => remember('analysis', l[0], summary, l, data)} />
+      )}
       {section === 'equations' && <Equations level={state.level} setLevel={setLevel} onInsert={onInsert} onSaved={(q, summary) => remember('equation', 'Équation', summary, [q])} />}
       {section === 'matrices' && <Matrices level={state.level} setLevel={setLevel} onInsert={onInsert} onSaved={(data, l, summary) => remember('matrix', l[0], summary, l, data)} />}
 
@@ -186,7 +196,7 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
 
       {section === 'tools' && (
         <>
-          <p>Outils déjà présents dans l’application. Les modules détaillés (dérivées symboliques, algèbre, trigonométrie…) viendront aux étapes suivantes.</p>
+          <p>Outils déjà présents dans l’application. Les modules détaillés (algèbre, trigonométrie, génie civil…) viendront aux étapes suivantes.</p>
           <div className="sci-grid">
             <button onClick={() => onTool('integral')}>∫ Intégrale et dérivée</button>
             <button onClick={() => onTool('stats')}>📊 Statistiques</button>

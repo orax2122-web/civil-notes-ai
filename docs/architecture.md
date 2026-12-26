@@ -140,3 +140,7 @@ Page séparée `essai-moteur/`. `scripts/fetch-engine.mjs` prépare `dist/pyodid
 ## 0.19 : équations et matrices
 
 Un seul bouton « Calculatrice scientifique » (la petite calculatrice est dans le module). Équations à une inconnue dans le moteur (`equation.py`). Matrices en fractions exactes (`matrix.ts`) ; valeurs propres et QR dans le moteur (`matrix.py`).
+
+## 0.20 : analyse
+
+Onglets Dérivées, Intégrales, Limites et séries (`analysis.ts`, `Analysis.tsx`, `public/moteur/analysis.py`).
