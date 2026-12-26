@@ -150,6 +150,27 @@ for (const [name, offset] of [['Équerre', 100], ['Rapporteur', 80]]) {
   await click('Feuille sombre'); await click('Mode clair'); await click('Accueil'); await click('Stylo')
 }
 
+// Page précédente / suivante et Annuler / Rétablir : disponibles dans chaque onglet, calculatrice ouverte comprise.
+{
+  await click('+ Page')
+  const number = () => page.getByTestId('pageno').textContent()
+  const last = await number()
+  for (const tab of ['Accueil', 'Insertion', 'Outils', 'Affichage', 'Options']) {
+    await click(tab); await click('Page précédente')
+    assert.notEqual(await number(), last, `précédente depuis ${tab}`)
+    await click('Page suivante')
+    assert.equal(await number(), last, `suivante depuis ${tab}`)
+    assert.ok(await page.getByRole('button', { name: 'Annuler', exact: true }).isVisible(), `annuler depuis ${tab}`)
+  }
+  await click('Outils'); await click('Calculatrice scientifique')
+  await click('Page précédente'); assert.notEqual(await number(), last, 'précédente avec la calculatrice')
+  await click('Page suivante'); assert.equal(await number(), last, 'suivante avec la calculatrice')
+  await click('Fermer'); await click('Supprimer la page')
+  const confirm = page.getByRole('dialog').getByRole('button', { name: 'Supprimer' })
+  if (await confirm.count()) await confirm.click()
+  await click('Accueil'); await click('Stylo')
+}
+
 // Bouton du S Pen : enfoncé au contact, puis enfoncé après le contact.
 await click('Règle'); await click('Stylo')
 

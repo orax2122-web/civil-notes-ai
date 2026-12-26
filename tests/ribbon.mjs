@@ -1,6 +1,6 @@
 // Onglet du ruban où se trouve chaque commande.
 const TABS = {
-  Accueil: ['Annuler', 'Rétablir', 'Stylo', 'Stylo plume', 'Crayon', 'Surligneur', 'Gomme', 'Sélection', 'Déplacer la page'],
+  Accueil: ['Stylo', 'Stylo plume', 'Crayon', 'Surligneur', 'Gomme', 'Sélection', 'Déplacer la page'],
   Insertion: ['Texte', 'Commentaire', 'Droite', 'Rectangle', 'Ellipse', 'Capture de zone'],
   Affichage: ['Règle', 'Équerre', 'Rapporteur', "Ajuster à l'écran", 'Zoom avant', 'Zoom arrière'],
   Options: ['Formes auto', 'Dessin au doigt', 'Modèle de page', 'Mode sombre'],

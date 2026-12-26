@@ -672,14 +672,16 @@ export default function App() {
         {([['home', 'Accueil'], ['insert', 'Insertion'], ['tools', 'Outils'], ['view', 'Affichage'], ['options', 'Options']] as const).map(([id, label]) => (
           <button key={id} aria-pressed={ribbon === id} onClick={() => setRibbon(id)}>{label}</button>
         ))}
+        {!home && !page.sheet && (
+          <span className="history">
+            <button aria-label="Annuler" title="Annuler" onClick={() => step('undo')}>↶</button>
+            <button aria-label="Rétablir" title="Rétablir" onClick={() => step('redo')}>↷</button>
+          </span>
+        )}
       </div>
       <nav className="ribbon" aria-label="Ruban" onClick={(e) => { const b = (e.target as HTMLElement).closest('button'); if (b && !b.closest('[data-stay]')) setHome(false) }}>
         {ribbon === 'home' && (page.sheet ? <p>Feuille de calcul : modifiez les cellules dans le tableau ci-dessous.</p> : (
           <>
-            {group('Annulation', <>
-              <button aria-label="Annuler" title="Annuler" onClick={() => step('undo')}>↶</button>
-              <button aria-label="Rétablir" title="Rétablir" onClick={() => step('redo')}>↷</button>
-            </>)}
             {group('Stylets', toolButtons('ball', 'fountain', 'pencil', 'highlighter', 'eraser'))}
             {group('Sélection', toolButtons('lasso', 'hand'))}
             {group('Couleur', <>
@@ -901,7 +903,7 @@ export default function App() {
         </main>
       </div>
 
-      <footer hidden={home || sci}>
+      <footer hidden={home}>
         <button aria-label="Page précédente" disabled={index === 0} onClick={() => open(notebook.pageIds[index - 1])}>‹</button>
         <span data-testid="pageno">Page {index + 1} / {notebook.pageIds.length}</span>
         <button aria-label="Page suivante" disabled={index === notebook.pageIds.length - 1} onClick={() => open(notebook.pageIds[index + 1])}>›</button>

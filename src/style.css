@@ -131,6 +131,8 @@ main { flex:1; position:relative; min-width:0; }
 /* Ruban, comme dans un traitement de texte. */
 .ribbon-tabs { display:flex; gap:2px; padding:0 8px; background:var(--panel); flex:none; overflow-x:auto; }
 .ribbon-tabs button { border:0; border-bottom:3px solid transparent; border-radius:0; background:none; min-height:36px; padding:4px 14px; flex:none; }
+.ribbon-tabs .history { display:flex; flex:none; margin-left:auto; position:sticky; right:0; background:var(--panel); }
+.ribbon-tabs .history button { font-size:20px; }
 .ribbon-tabs button[aria-pressed=true] { border-bottom-color:var(--accent); font-weight:700; background:none; }
 .ribbon { display:flex; align-items:stretch; flex:none; min-height:74px; overflow-x:auto; overflow-y:hidden; background:var(--panel); border-bottom:1px solid var(--line); }
 .ribbon > p { margin:auto 12px; color:var(--muted); }
@@ -247,7 +249,7 @@ footer[hidden] { display:none; }
 
 /* Les outils à dessin se posent à côté de la feuille, qui reste utilisable. */
 .overlay.side { background:none; pointer-events:none; display:block; }
-.overlay.side .dialog { pointer-events:auto; position:absolute; right:8px; bottom:8px; width:min(520px, calc(100vw - 16px)); max-height:min(78vh, calc(100vh - 130px)); border:1px solid var(--line); box-shadow:0 8px 28px #0005; }
+.overlay.side .dialog { pointer-events:auto; position:absolute; right:8px; bottom:64px; width:min(520px, calc(100vw - 16px)); max-height:min(78vh, calc(100vh - 130px)); border:1px solid var(--line); box-shadow:0 8px 28px #0005; }
 @media (orientation: portrait) { .overlay.side .dialog { left:8px; width:auto; max-height:56vh; } }
 .sci-family h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:14px 0 6px; }
 .sci-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(122px,1fr)); gap:8px; }
