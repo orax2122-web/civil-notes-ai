@@ -28,6 +28,8 @@ const base = `http://localhost:${server.address().port}`
 const browser = await chromium.launch()
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true, acceptDownloads: true })
 const page = await context.newPage()
+await page.addInitScript(() => delete window.showSaveFilePicker)
+await page.addInitScript(() => { if (!sessionStorage.getItem('picker')) delete window.showSaveFilePicker })
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 page.on('console', (m) => m.type() === 'error' && !m.text().includes('MIME type') && errors.push(m.text())) // sw.js absent du serveur d'essai

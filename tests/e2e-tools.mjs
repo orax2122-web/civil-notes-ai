@@ -15,6 +15,7 @@ const server = createServer((q, r) => {
 const browser = await chromium.launch()
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true })
 const page = await context.newPage()
+await page.addInitScript(() => delete window.showSaveFilePicker)
 const errors = []; page.on('pageerror', (e) => errors.push(e.message))
 await page.goto(`http://localhost:${server.address().port}/`)
 await page.getByText('✓ Enregistré').waitFor()
@@ -120,6 +121,22 @@ if (out) await page.screenshot({ path: `${out}/t-sliders.png` })
 await dismiss()
 await rub()
 assert.equal((await all()).length, before, 'grande gomme : trait effacé')
+
+// Choix de l'emplacement : la fenêtre du système reçoit le nom proposé et le fichier y est écrit.
+await page.evaluate(() => {
+  window.picked = null
+  window.showSaveFilePicker = async ({ suggestedName }) => ({ name: suggestedName, createWritable: async () => ({ write: async (b) => { window.picked = { name: suggestedName, head: await b.slice(0, 4).text() } }, close: async () => {} }) })
+})
+await page.getByRole('button', { name: 'Enregistrer un fichier' }).click()
+assert.match(await dialog.innerText(), /demande le dossier/)
+await click('Enregistrer')
+await page.waitForFunction(() => window.picked)
+assert.deepEqual(await page.evaluate(() => window.picked), { name: 'Mon premier cahier.pdf', head: '%PDF' })
+await page.evaluate(() => { window.showSaveFilePicker = async () => { throw new DOMException('non', 'AbortError') } })
+await page.getByRole('button', { name: 'Enregistrer un fichier' }).click()
+await click('Enregistrer')
+await page.getByText('Enregistrement annulé').waitFor()
+await page.evaluate(() => { delete window.showSaveFilePicker })
 
 // Rappel de sauvegarde, puis disparition après une sauvegarde.
 const reminder = page.locator('.reminder')

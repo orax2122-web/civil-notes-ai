@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Canvas, type Area, type CanvasHandle, type Settings, type Tool } from './Canvas'
 import { diff, load, write } from './db'
 import { DEFAULT_PAPER, MM, TEMPLATES, mergeLibrary, newPage, parseBackup, search, uid, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
-import { saveFile } from './files'
+import { canChoosePlace, saveFile } from './files'
 import { capture, exportPdf, pngBytes } from './export'
 import { addAsset, preparePhoto, readPdf } from './assets'
 import { makeBackup, restoreAssets } from './backup'
@@ -277,13 +277,13 @@ export default function App() {
     }))
   }
 
-  const json = (name: string, blob: Blob) => saveFile(`${name}.json`, blob)
+  const json = (name: string, data: () => Promise<Blob>) => saveFile(`${name}.json`, data)
 
   const backupName = () => `civil-notes-${new Date().toISOString().slice(0, 10)}`
   const backupDone = () => { markBackup(); setBackedUp(Date.now()) }
   async function exportBackup() {
     try {
-      const message = await json(backupName(), await makeBackup(libRef.current))
+      const message = await json(backupName(), () => makeBackup(libRef.current))
       // Un export annulé ne compte pas comme une sauvegarde.
       if (/^(Fichier enregistré|Téléchargement lancé)/.test(message)) backupDone()
       setNotice(message)
@@ -323,13 +323,14 @@ export default function App() {
         open(copies[index].id)
         setNotice(`Copie créée : « ${name} ». Vous travaillez maintenant dans la copie.`)
       } else if (format === 'png') {
-        setNotice(await saveFile(`${name}.png`, new Blob([await pngBytes(current)], { type: 'image/png' })))
+        setNotice(await saveFile(`${name}.png`, async () => new Blob([await pngBytes(current)], { type: 'image/png' })))
       } else if (format === 'cn') {
-        setNotice(await json(name, await makeBackup({ folders: [], notebooks: [{ ...notebook!, name, folderId: null }], pages })))
+        setNotice(await json(name, () => makeBackup({ folders: [], notebooks: [{ ...notebook!, name, folderId: null }], pages })))
       } else {
-        setNotice('Préparation du PDF…')
-        const data = await exportPdf(format === 'pdf-page' ? [current] : pages)
-        setNotice(await saveFile(`${name}.pdf`, new Blob([data as BlobPart], { type: 'application/pdf' })))
+        setNotice(await saveFile(`${name}.pdf`, async () => {
+          setNotice('Préparation du PDF…')
+          return new Blob([(await exportPdf(format === 'pdf-page' ? [current] : pages)) as BlobPart], { type: 'application/pdf' })
+        }))
       }
     } catch (e) {
       console.error(e)
@@ -402,7 +403,7 @@ export default function App() {
   const captureBlob = (image: HTMLCanvasElement) => new Promise<Blob>((ok, fail) => image.toBlob((b) => (b ? ok(b) : fail(new Error('image'))), 'image/png'))
   async function saveCapture(image: HTMLCanvasElement) {
     setDialog(null)
-    try { setNotice(await saveFile(`capture-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`, await captureBlob(image))) }
+    try { setNotice(await saveFile(`capture-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`, () => captureBlob(image))) }
     catch { setNotice('La capture n’a pas pu être enregistrée.') }
   }
   async function copyCapture(image: HTMLCanvasElement) {
@@ -653,7 +654,7 @@ export default function App() {
                 {(page.bg || page.sheet) && <button role="menuitem" onClick={() => exportOriginal((page.bg ?? page.sheet)!.source, (page.bg ?? page.sheet)!.name)}>Récupérer le fichier d’origine</button>}
                 <h2>Copie de secours</h2>
                 <p>Un fichier contenant tous vos cahiers, à garder hors de la tablette en cas de panne. Dernière copie : <b data-testid="backup-age">{backupAge(backedUp)}</b>.</p>
-                <button role="menuitem" onClick={exportBackup}>🛟 Créer une copie de secours<small>Tous les cahiers, dans Téléchargements</small></button>
+                <button role="menuitem" onClick={exportBackup}>🛟 Créer une copie de secours<small>Tous les cahiers, en un seul fichier</small></button>
                 {canShare() && <button role="menuitem" onClick={shareBackup}>Envoyer vers Drive ou par courriel…</button>}
                 <button role="menuitem" onClick={() => file.current!.click()}>♻️ Restaurer une copie de secours…</button>
               </div>
@@ -824,7 +825,9 @@ export default function App() {
                     <label key={value}><input type="radio" name="format" value={value} defaultChecked={i === 0} /><span><b>{label}</b><small>{help}</small></span></label>
                   ))}
                 </fieldset>
-                <p>Les fichiers vont dans le dossier « Téléchargements » (application Mes fichiers). La copie du cahier reste dans l’application.</p>
+                <p>{canChoosePlace()
+                  ? 'Après « Enregistrer », la tablette vous demande le dossier. La copie du cahier reste dans l’application.'
+                  : 'Les fichiers vont dans « Téléchargements ». Pour choisir le dossier : Chrome ⋮ › Paramètres › Téléchargements › « Demander où enregistrer ».'}</p>
               </>
             ) : dialog.kind === 'paper' ? (
               <PaperForm paper={page.paper} onChange={(paper) => patchPage(page.id, { paper })} />
