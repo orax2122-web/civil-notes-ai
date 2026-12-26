@@ -22,7 +22,7 @@ export function inPolygon(p: XY, poly: XY[]) {
 /** Contour d'un élément sous forme de points (pour la sélection et la gomme). */
 export function outline(e: Element): XY[] {
   if (e.type === 'stroke') return e.pts.map((p) => [p[0], p[1]])
-  if (e.type === 'image') return [[e.x, e.y], [e.x + e.w, e.y], [e.x + e.w, e.y + e.h], [e.x, e.y + e.h], [e.x, e.y]]
+  if (e.type === 'image' || e.type === 'note') return [[e.x, e.y], [e.x + e.w, e.y], [e.x + e.w, e.y + e.h], [e.x, e.y + e.h], [e.x, e.y]]
   if (e.type === 'comment') return [[e.x, e.y], [e.x + e.size, e.y], [e.x + e.size, e.y + e.size], [e.x, e.y + e.size], [e.x, e.y]]
   if (e.type === 'text') {
     const b = bounds([e])!
@@ -56,7 +56,7 @@ export function bounds(els: Element[]) {
 }
 
 export function hits(e: Element, p: XY, radius: number) {
-  if (e.type === 'text' || e.type === 'image' || e.type === 'comment') {
+  if (e.type === 'text' || e.type === 'image' || e.type === 'comment' || e.type === 'note') {
     const b = bounds([e])!
     return p[0] >= b.x - radius && p[0] <= b.x + b.w + radius && p[1] >= b.y - radius && p[1] <= b.y + b.h + radius
   }
@@ -68,8 +68,11 @@ export function hits(e: Element, p: XY, radius: number) {
 export function lassoSelect(els: Element[], poly: XY[]) {
   // Un simple toucher sélectionne la photo ou le commentaire visé.
   if (poly.every((p) => dist(p, poly[0]) < 8)) {
-    const top = [...els].reverse().find((e) => (e.type === 'image' || e.type === 'comment') && hits(e, poly[0], 2))
-    return top ? [top.id] : []
+    const top = [...els].reverse().find((e) => (e.type === 'image' || e.type === 'comment' || e.type === 'note') && hits(e, poly[0], 2))
+    if (top?.type !== 'note') return top ? [top.id] : []
+    // Ce qui est écrit sur un post-it le suit.
+    const on = els.slice(els.indexOf(top) + 1).filter((e) => e.type !== 'image' && outline(e).every(([x, y]) => x >= top.x && x <= top.x + top.w && y >= top.y && y <= top.y + top.h))
+    return [top.id, ...on.map((e) => e.id)]
   }
   if (poly.length < 3) return []
   return els.filter((e) => {
@@ -85,6 +88,7 @@ export function transform(e: Element, dx: number, dy: number, k = 1, ox = 0, oy 
   if (e.type === 'text') return { ...e, x: fx(e.x), y: fy(e.y), size: e.size * k }
   if (e.type === 'comment') return { ...e, x: fx(e.x), y: fy(e.y) }
   if (e.type === 'image') return { ...e, x: fx(e.x), y: fy(e.y), w: e.w * k, h: e.h * k }
+  if (e.type === 'note') return { ...e, x: fx(e.x), y: fy(e.y), w: e.w * k, h: e.h * k, size: e.size * k }
   if (e.type === 'stroke') return { ...e, size: e.size * k, pts: e.pts.map(([x, y, p]) => [fx(x), fy(y), p]) }
   return { ...e, size: e.size * k, pts: e.pts.map(([x, y]) => [fx(x), fy(y)]) }
 }

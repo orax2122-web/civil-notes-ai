@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Canvas, type Area, type CanvasHandle, type Settings, type Tool } from './Canvas'
 import { diff, load, write } from './db'
-import { DEFAULT_PAPER, MM, TEMPLATES, mergeLibrary, newPage, parseBackup, search, uid, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
+import { DEFAULT_PAPER, MM, TEMPLATES, mergeLibrary, newPage, parseBackup, search, uid, BOOKMARK_COLORS, NOTE_COLORS, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
 import { canChoosePlace, saveFile } from './files'
 import { capture, exportPdf, pngBytes } from './export'
 import { addAsset, preparePhoto, readPdf } from './assets'
@@ -45,6 +45,8 @@ type Dialog =
   | { kind: 'capture'; image: HTMLCanvasElement; url: string; whole?: boolean }
   | { kind: 'sheetmode'; name: string; choose(mode: 'pdf' | 'table' | null): void }
   | { kind: 'comment'; at: [number, number]; old?: Element }
+  | { kind: 'note'; id: string }
+  | { kind: 'bookmarks' }
   | { kind: 'pdftext'; text: string; title?: string }
   | null
 
@@ -468,7 +470,7 @@ export default function App() {
     added.push({ id: uid(), type: 'image', color: '', size: 0, asset: asset.id, x: (W - w) / 2, y: 0, w, h, rotate: 0, crop: { l: 0, t: 0, r: 0, b: 0 }, brightness: 1 })
     }
     // Sous le dernier résultat texte ou image de la page, sans sortir de la feuille.
-    const bottom = Math.max(40, ...target.elements.map((e) => (e.type === 'image' ? e.y + e.h + 16 : e.type === 'text' ? e.y + e.text.split('\n').length * e.size * 1.3 + 8 : 40)))
+    const bottom = Math.max(40, ...target.elements.map((e) => (e.type === 'image' || e.type === 'note' ? e.y + e.h + 16 : e.type === 'text' ? e.y + e.text.split('\n').length * e.size * 1.3 + 8 : 40)))
     const y = Math.min(bottom, Math.max(40, H - h - 20))
     for (const e of added) if (e.type === 'image') e.y = y
     // La note de calcul d'une poutre va sur sa propre page, sous le schéma s'il y a la place.
@@ -627,6 +629,7 @@ export default function App() {
         <span className={'status ' + status} role="status">{status === 'ok' ? '✓ Enregistré' : status === 'saving' ? 'Enregistrement…' : '⚠ Non enregistré'}</span>
         <button aria-label="Enregistrer un fichier" title="Enregistrer sous (Ctrl+S)" onClick={() => setDialog({ kind: 'saveas' })}>💾</button>
         <button aria-label="Chercher un mot-clé" title="Rechercher (Ctrl+F)" aria-pressed={searching} onClick={() => { setSearching(home || !searching); setHome(false) }}>🔍</button>
+        <button aria-label="Marque-page" title="Marque-page" aria-pressed={!!page.bookmark} onClick={() => setDialog({ kind: 'bookmarks' })}>🔖</button>
         <button aria-label="Favori page" aria-pressed={page.favorite} onClick={() => patchPage(page.id, { favorite: !page.favorite })}>{page.favorite ? '★' : '☆'}</button>
       </header>
 
@@ -677,6 +680,11 @@ export default function App() {
             </>)}
             {!page.sheet && <>
               {group('Annotations', toolButtons('text', 'comment'))}
+              {group('Post-it', <>
+                {NOTE_COLORS.map(([color, name]) => <button key={color} className="note-swatch" aria-label={`Post-it ${name}`} title={`Post-it ${name}`} style={{ background: color }} onClick={() => { set({ tool: 'lasso' }); canvas.current?.addNote(color) }} />)}
+                {selected > 0 && page.elements.some((e) => e.type === 'note' && canvas.current?.selected().includes(e.id)) && <button onClick={() => setDialog({ kind: 'note', id: page.elements.find((e) => e.type === 'note' && canvas.current!.selected().includes(e.id))!.id })}>Écrire au clavier</button>}
+              </>)}
+              {group('Repères', command('🔖', 'Marque-page', () => setDialog({ kind: 'bookmarks' })))}
               {group('Formes', toolButtons('line', 'rect', 'ellipse'))}
               {group('Capture', toolButtons('capture'))}
             </>}
@@ -815,6 +823,7 @@ export default function App() {
           ) : (
           <Canvas ref={canvas} page={page} settings={settings} onChange={changeElements} onSelection={setSelected}
             onComment={(at, old) => setDialog({ kind: 'comment', at, old })}
+            onNote={(id) => setDialog({ kind: 'note', id })}
             onCapture={showCapture}
             onDoubleTap={() => {
               const erasing = settings.tool === 'eraser'
@@ -857,7 +866,7 @@ export default function App() {
         <button aria-label="Page suivante" disabled={index === notebook.pageIds.length - 1} onClick={() => open(notebook.pageIds[index + 1])}>›</button>
         <span className="sep" />
         <button onClick={() => insertPage(newPage(notebook.id, page.paper), index + 1)}>+ Page</button>
-        <button onClick={() => insertPage({ ...page, id: uid(), favorite: false, updatedAt: Date.now(), elements: page.elements.map((e) => ({ ...e, id: uid() })) }, index + 1)}>Dupliquer</button>
+        <button onClick={() => insertPage({ ...page, id: uid(), favorite: false, updatedAt: Date.now(), elements: page.elements.map((e) => ({ ...e, id: uid() })), bookmark: undefined }, index + 1)}>Dupliquer</button>
         <button aria-label="Avancer la page" onClick={() => reorder(-1)}>⇤</button>
         <button aria-label="Reculer la page" onClick={() => reorder(1)}>⇥</button>
         {lib.notebooks.length > 1 && (
@@ -880,6 +889,14 @@ export default function App() {
             if (dialog.kind === 'name') { const v = String(new FormData(e.currentTarget).get('name')).trim(); if (!v) return; dialog.ok(v) }
             if (dialog.kind === 'confirm') dialog.ok()
             if (dialog.kind === 'saveas') { const d = new FormData(e.currentTarget); saveAs(String(d.get('name')), String(d.get('format'))) }
+            if (dialog.kind === 'note') {
+              const text = String(new FormData(e.currentTarget).get('note')).trim()
+              changeElements(page.elements.map((x) => (x.id === dialog.id && x.type === 'note' ? { ...x, text } : x)))
+            }
+            if (dialog.kind === 'bookmarks') {
+              const data = new FormData(e.currentTarget), color = String(data.get('color') ?? BOOKMARK_COLORS[0][0])
+              patchPage(page.id, { bookmark: { color, label: String(data.get('label')).trim() } })
+            }
             if (dialog.kind === 'comment') {
               const text = String(new FormData(e.currentTarget).get('comment')).trim()
               const old = dialog.old
@@ -904,6 +921,29 @@ export default function App() {
                 <h2>{dialog.name}</h2>
                 <button type="button" className="choice" onClick={() => dialog.choose('pdf')}><b>Convertir en PDF</b><small>Des pages à annoter. Les cellules ne sont plus modifiables.</small></button>
                 <button type="button" className="choice" onClick={() => dialog.choose('table')}><b>Garder le tableau modifiable</b><small>Cellules, formules et export XLSX.</small></button>
+              </>
+            ) : dialog.kind === 'note' ? (
+              <>
+                <h2>Texte du post-it</h2>
+                <textarea name="note" aria-label="Texte du post-it" rows={5} autoFocus defaultValue={page.elements.map((x) => (x.id === dialog.id && x.type === 'note' ? x.text : '')).join('')} />
+              </>
+            ) : dialog.kind === 'bookmarks' ? (
+              <>
+                <h2>Marque-page</h2>
+                <input name="label" aria-label="Nom du marque-page" placeholder="Nom (facultatif)" defaultValue={page.bookmark?.label ?? ''} />
+                <div className="bookmark-colors" role="radiogroup" aria-label="Couleur du marque-page">
+                  {BOOKMARK_COLORS.map(([color, name]) => <input key={color} type="radio" name="color" value={color} aria-label={name} style={{ background: color }} defaultChecked={(page.bookmark?.color ?? BOOKMARK_COLORS[0][0]) === color} />)}
+                </div>
+                {page.bookmark && <button type="button" onClick={() => { patchPage(page.id, { bookmark: undefined }); setDialog(null) }}>Retirer de cette page</button>}
+                {lib.pages.some((p) => p.bookmark) && <h3>Mes marque-pages</h3>}
+                {lib.notebooks.flatMap((n) => n.pageIds.map((pid, i) => {
+                  const marked = lib.pages.find((p) => p.id === pid)
+                  return marked?.bookmark && (
+                    <button type="button" key={pid} className="result bookmark-item" style={{ borderLeftColor: marked.bookmark.color }} onClick={() => { setDialog(null); open(pid) }}>
+                      {marked.bookmark.label || marked.title || 'Sans nom'}<small>{n.name} · page {i + 1}</small>
+                    </button>
+                  )
+                }))}
               </>
             ) : dialog.kind === 'comment' ? (
               <>
@@ -942,7 +982,7 @@ export default function App() {
             )}
             <div className="actions">
               {dialog.kind !== 'paper' && dialog.kind !== 'pdftext' && <button type="button" onClick={() => (dialog.kind === 'sheetmode' ? dialog.choose(null) : setDialog(null))}>Annuler</button>}
-              <button className="primary" type="submit" hidden={dialog.kind === 'sheetmode' || dialog.kind === 'capture'}>{dialog.kind === 'confirm' ? 'Supprimer' : dialog.kind === 'saveas' ? 'Enregistrer' : 'OK'}</button>
+              <button className="primary" type="submit" hidden={dialog.kind === 'sheetmode' || dialog.kind === 'capture'}>{dialog.kind === 'confirm' ? 'Supprimer' : dialog.kind === 'saveas' ? 'Enregistrer' : dialog.kind === 'bookmarks' ? 'Marquer cette page' : 'OK'}</button>
             </div>
           </form>
         </div>

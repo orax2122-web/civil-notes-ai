@@ -2,7 +2,12 @@ export type Pt = [x: number, y: number, pressure: number]
 export type PenTool = 'ball' | 'fountain' | 'pencil' | 'highlighter'
 export type ShapeKind = 'line' | 'rect' | 'ellipse' | 'polygon' | 'curve'
 
+/** Post-it : on écrit dessus au stylet (les traits restent au-dessus) ou au clavier. */
+export interface NoteElement { id: string; type: 'note'; color: string; size: number; x: number; y: number; w: number; h: number; text: string }
+export const NOTE_COLORS: [string, string][] = [['#fef08a', 'jaune'], ['#fbcfe8', 'rose'], ['#bbf7d0', 'vert'], ['#bfdbfe', 'bleu'], ['#fed7aa', 'orange'], ['#e9d5ff', 'violet']]
+export const BOOKMARK_COLORS: [string, string][] = [['#dc2626', 'rouge'], ['#2563eb', 'bleu'], ['#16a34a', 'vert'], ['#eab308', 'jaune'], ['#7c3aed', 'violet']]
 export type Element =
+  | NoteElement
   | { id: string; type: 'stroke'; tool: PenTool; color: string; size: number; pts: Pt[] }
   | { id: string; type: 'shape'; kind: ShapeKind; color: string; size: number; pts: [number, number][] }
   | { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string }
@@ -52,6 +57,8 @@ export interface Notebook {
 export interface Page {
   id: string; notebookId: string; title: string; favorite: boolean
   paper: Paper; elements: Element[]; updatedAt: number
+  /** Marque-page posé sur la page. */
+  bookmark?: { color: string; label: string }
   /** Page issue d'un PDF : le document d'origine sert de fond. */
   pdf?: { asset: string; index: number; text: string }
   /** Page issue de Word ou PowerPoint : image de la page (mm) et fichier d'origine. */
@@ -125,7 +132,7 @@ export function search(lib: Library, query: string) {
   return lib.pages.flatMap((p) => {
     const nb = lib.notebooks.find((n) => n.id === p.notebookId)
     if (!nb) return []
-    const texts = [...p.elements.flatMap((e) => (e.type === 'text' || e.type === 'comment' ? [e.text] : [])), p.pdf?.text ?? '', p.bg?.text ?? '', p.bg?.notes ?? '', p.sheet?.text ?? '',
+    const texts = [...p.elements.flatMap((e) => (e.type === 'text' || e.type === 'comment' || e.type === 'note' ? [e.text] : [])), p.pdf?.text ?? '', p.bg?.text ?? '', p.bg?.notes ?? '', p.sheet?.text ?? '', p.bookmark?.label ?? '',
       ...[p.sheet?.edits, p.sheet?.comments].flatMap((m) => Object.values(m ?? {}).flatMap((x) => Object.values(x)))]
     const hit = [p.title, nb.name, ...texts].find((s) => fold(s).includes(q))
     if (hit === undefined) return []

@@ -255,3 +255,10 @@ footer[hidden] { display:none; }
 .sci-figure { background:#fff; border-radius:8px; }
 .sci-figure svg { display:block; width:100%; height:auto; }
 .sci-shapes button { margin-top:auto; }
+
+.note-swatch { width:40px; min-width:40px; height:40px; border:1px solid var(--line); border-radius:6px; box-shadow:0 2px 3px rgba(0,0,0,.2); }
+.bookmark-colors { display:flex; gap:14px; }
+.bookmark-colors input { appearance:none; width:34px; height:34px; border-radius:50%; margin:0; cursor:pointer; }
+.bookmark-colors input:checked { outline:3px solid #64748b; outline-offset:2px; }
+.bookmark-item { border-left:8px solid; text-align:left; }
+.bookmark-item small { display:block; opacity:.7; }

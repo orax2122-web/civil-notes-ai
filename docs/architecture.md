@@ -168,3 +168,7 @@ Menu par familles dans la calculatrice ; fenêtres d'outils non bloquantes à c�
 ## 0.26 : formulaire
 
 Figures dessinées en SVG (`shapes.ts`), feuilles A4 générées en image (`formulaSheet.ts`).
+
+## 0.27 : post-it et marque-pages
+
+Élément `note` (dessiné sous les traits posés après lui) et champ `bookmark` de la page.

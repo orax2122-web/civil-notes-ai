@@ -125,6 +125,49 @@ for (const [name, offset] of [['Équerre', 100], ['Rapporteur', 80]]) {
 
 // Bouton du S Pen : enfoncé au contact, puis enfoncé après le contact.
 await click('Règle'); await click('Stylo')
+
+// Post-it : créé, écrit au stylet et au clavier, déplacé avec son contenu, épargné par la gomme.
+{
+  await click('+ Page'); await click('Insertion'); await click('Post-it rose')
+  await page.waitForTimeout(600)
+  let els = await elements()
+  const note = els.find((e) => e.type === 'note')
+  assert.ok(note, 'post-it créé')
+  await click('Écrire au clavier')
+  await page.getByLabel('Texte du post-it').fill('Revoir le moment fléchissant'); await click('OK')
+  const board = await page.getByTestId('canvas').boundingBox()
+  Object.assign(box, board)
+  const k = Math.min((board.width - 24) / (210 * 96 / 25.4), 2)
+  const at = (wx, wy) => [(board.width - 210 * 96 / 25.4 * k) / 2 + wx * k, 12 + wy * k]
+  await click('Accueil'); await click('Stylo')
+  const strokes = async () => (await elements()).filter((e) => e.type === 'stroke')
+  const before = (await strokes()).length
+  await stroke([at(note.x + 40, note.y + 110), at(note.x + 100, note.y + 130), at(note.x + 150, note.y + 112)])
+  await page.waitForTimeout(600)
+  assert.equal((await strokes()).length, before + 1, 'écriture sur le post-it')
+  await click('Gomme'); await stroke([at(note.x + 20, note.y + 40), at(note.x + 60, note.y + 40)])
+  await click('Sélection'); await stroke([at(note.x + 180, note.y + 150), at(note.x + 180, note.y + 150)])
+  await stroke([at(note.x + 180, note.y + 150), at(note.x + 230, note.y + 200)])
+  await page.waitForTimeout(600)
+  els = await elements()
+  const moved = els.find((e) => e.type === 'note'), ink = els.filter((e) => e.type === 'stroke').at(-1)
+  assert.equal(els.filter((e) => e.type === 'stroke').length, before + 1, 'la gomme a épargné le post-it et l’écriture')
+  assert.equal(moved.text, 'Revoir le moment fléchissant')
+  assert.ok(moved.x - note.x > 30, 'post-it déplacé')
+  assert.ok(ink.pts[0][0] >= moved.x && ink.pts[0][0] <= moved.x + moved.w && ink.pts[0][1] >= moved.y, 'l’écriture suit le post-it')
+  // Marque-page : posé, listé puis retiré.
+  await click('Marque-page')
+  await page.getByLabel('Nom du marque-page').fill('Examen'); await page.getByLabel('vert', { exact: true }).check(); await click('Marquer cette page')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/postit.png` })
+  await click('Page précédente'); await click('Marque-page')
+  await page.getByRole('button', { name: /^Examen/ }).click()
+  await click('Marque-page')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/marque.png` })
+  await click('Retirer de cette page')
+  await click('Supprimer la page'); await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click()
+  await click('Accueil'); await click('Stylo')
+}
+
 const pen = (type, x, y, button, buttons) => cdp.send('Input.dispatchMouseEvent', { type, x: box.x + x, y: box.y + y, button, buttons, pointerType: 'pen', force: 0.6 })
 for (const late of [false, true]) {
   await stroke([[100, 500], [200, 500]])

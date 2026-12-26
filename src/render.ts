@@ -1,6 +1,6 @@
 import { getStroke } from 'perfect-freehand'
 import { MM, type Element, type ImageElement, type Paper } from './model'
-import { outline } from './geometry'
+import { hits, outline } from './geometry'
 import { imageFor } from './assets'
 
 export function drawPaper(c: CanvasRenderingContext2D, p: Paper) {
@@ -101,6 +101,19 @@ export function strokePath(e: Extract<Element, { type: 'stroke' }>, done = true)
   return path
 }
 
+/** Coupe un texte en lignes qui tiennent dans la largeur donnée. */
+function wrapText(c: CanvasRenderingContext2D, text: string, width: number) {
+  return text.split('\n').flatMap((paragraph) => {
+    const lines: string[] = []
+    let current = ''
+    for (const word of paragraph.split(' ')) {
+      const next = current ? `${current} ${word}` : word
+      if (current && c.measureText(next).width > width) { lines.push(current); current = word } else current = next
+    }
+    return [...lines, current]
+  })
+}
+
 export function drawElement(c: CanvasRenderingContext2D, e: Element, done = true) {
   c.save()
   c.fillStyle = c.strokeStyle = e.color
@@ -124,6 +137,14 @@ export function drawElement(c: CanvasRenderingContext2D, e: Element, done = true
     c.beginPath()
     for (const k of [0.22, 0.38, 0.54]) { c.moveTo(e.x + s * 0.18, e.y + s * k); c.lineTo(e.x + s * 0.82, e.y + s * k) }
     c.stroke()
+  } else if (e.type === 'note') {
+    c.shadowColor = 'rgba(0,0,0,.25)'; c.shadowBlur = 8; c.shadowOffsetY = 3
+    c.fillRect(e.x, e.y, e.w, e.h)
+    c.shadowColor = 'transparent'
+    c.fillStyle = 'rgba(0,0,0,.08)'; c.fillRect(e.x, e.y, e.w, e.size * 1.2)
+    c.beginPath(); c.rect(e.x, e.y, e.w, e.h); c.clip()
+    c.fillStyle = '#111827'; c.font = `${e.size}px system-ui, sans-serif`; c.textBaseline = 'top'
+    wrapText(c, e.text, e.w - 20).forEach((l, i) => c.fillText(l, e.x + 10, e.y + e.size * 1.6 + i * e.size * 1.3))
   } else {
     c.font = `${e.size}px system-ui, sans-serif`
     c.textBaseline = 'top'
@@ -137,8 +158,14 @@ export const isHighlight = (e: Element) => e.type === 'stroke' && e.tool === 'hi
 
 export function drawElements(c: CanvasRenderingContext2D, els: Element[]) {
   for (const e of els) if (e.type === 'image') drawElement(c, e)
-  for (const e of els) if (isHighlight(e)) drawElement(c, e)
-  for (const e of els) if (e.type !== 'image' && !isHighlight(e)) drawElement(c, e)
+  // Un surlignage fait sur un post-it reste au-dessus de lui.
+  const notes: Element[] = [], onNote = new Set<Element>()
+  for (const e of els) {
+    if (e.type === 'note') notes.push(e)
+    else if (isHighlight(e) && e.type === 'stroke' && notes.some((n) => hits(n, [e.pts[0][0], e.pts[0][1]], 0))) onNote.add(e)
+  }
+  for (const e of els) if (isHighlight(e) && !onNote.has(e)) drawElement(c, e)
+  for (const e of els) if (e.type !== 'image' && (!isHighlight(e) || onNote.has(e))) drawElement(c, e)
 }
 
 /** Photo avec ses retouches : rotation, puis recadrage, puis luminosité. */

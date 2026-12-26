@@ -8,8 +8,8 @@ import { imageFor, onAssetReady, pdfBackground } from './assets'
 export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand' | 'capture'
 export interface Area { x: number; y: number; w: number; h: number }
 export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean }
-export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[] }
-interface Props { page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onDoubleTap(): void; onCapture(area: Area): void }
+export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[]; addNote(color: string): void }
+interface Props { page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; onCapture(area: Area): void }
 
 type Action =
   | { k: 'draw'; el: Element; hold?: number; rest?: XY; snapped?: { stroke: Extract<Element, { type: 'stroke' }>; at: XY }; edge?: (q: XY) => XY }
@@ -70,6 +70,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const els = a?.k === 'erase' || a?.k === 'move' || a?.k === 'scale' ? (a.k === 'erase' ? a.els : preview.current) : page.elements
     const hidden = editingRef.current?.id
     drawElements(c, hidden ? els.filter((e) => e.id !== hidden) : els)
+    if (page.bookmark) {
+      const x = page.paper.width * MM - 52
+      c.fillStyle = page.bookmark.color
+      c.beginPath(); c.moveTo(x, 0); c.lineTo(x + 30, 0); c.lineTo(x + 30, 66); c.lineTo(x + 15, 52); c.lineTo(x, 66); c.closePath(); c.fill()
+    }
     drawTop()
   }
 
@@ -131,7 +136,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     },
     select: (ids) => { setSel(ids); drawBase() },
     selected: () => sel.current,
-    recolor: (color) => commit(P.current.page.elements.map((e) => (sel.current.includes(e.id) ? { ...e, color } : e))),
+    addNote: (color) => {
+      const paper = P.current.page.paper, w = 200, h = 170
+      const [cx, cy] = world([wrap.current!.clientWidth / 2, wrap.current!.clientHeight / 2])
+      const count = P.current.page.elements.filter((e) => e.type === 'note').length % 5
+      const clamp = (v: number, max: number) => Math.max(0, Math.min(v, max))
+      const note: Element = { id: uid(), type: 'note', color, size: 18, x: clamp(cx - w / 2 + count * 24, paper.width * MM - w), y: clamp(cy - h / 2 + count * 24, paper.height * MM - h), w, h, text: '' }
+      setSel([note.id]); commit([...P.current.page.elements, note])
+    },
+    recolor: (color) => commit(P.current.page.elements.map((e) => (sel.current.includes(e.id) && e.type !== 'note' ? { ...e, color } : e))),
   }))
 
   useEffect(() => {
@@ -212,7 +225,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   /** Bouton latéral du S Pen (2) ou extrémité gomme (32). */
   const barrelDown = (e: PointerEvent) => e.pointerType === 'pen' && ((e.buttons & (2 | 32)) !== 0 || e.button === 2 || e.button === 5)
   const eraserRadius = () => P.current.settings.eraser / 2 / view.current.s
-  const erase = (els: Element[], w: XY) => els.filter((x) => x.type === 'image' || !hits(x, w, eraserRadius())) // les photos se suppriment par sélection
+  const erase = (els: Element[], w: XY) => els.filter((x) => x.type === 'image' || x.type === 'note' || !hits(x, w, eraserRadius())) // photos et post-it se suppriment par sélection
   /** Efface aussi entre deux positions : un geste rapide ne saute pas de traits. */
   function eraseTo(a: Extract<Action, { k: 'erase' }>, w: XY) {
     const from = a.at ?? w, steps = Math.min(60, Math.max(1, Math.ceil(dist(from, w) / Math.max(1, eraserRadius()))))
@@ -276,6 +289,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       e.preventDefault()
       const old = [...els].reverse().find((x) => x.type === 'text' && hits(x, w, 4))
       const t = old?.type === 'text' ? old : null
+      // Toucher un post-it avec l'outil Texte : on tape dans le post-it.
+      const note = !t && [...els].reverse().find((x) => x.type === 'note' && hits(x, w, 0))
+      if (note) { P.current.onNote(note.id); return }
       const at: XY = t ? [t.x, t.y] : w, v = view.current
       setEditing({ id: t?.id ?? null, x: at[0], y: at[1], text: t?.text ?? '', left: at[0] * v.s + v.x, top: at[1] * v.s + v.y, size: t?.size ?? 10 + st.size * 4, color: t?.color ?? st.color })
     } else if (tool === 'line' || tool === 'rect' || tool === 'ellipse') {
