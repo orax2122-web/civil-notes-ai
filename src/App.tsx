@@ -219,7 +219,7 @@ export default function App() {
         onClick={() => { if (press.current.long) { press.current.long = false; return } setSizing(null); set({ tool: id }) }}>{icon}</button>
     )
   })
-  const open = (id: string) => { setPageId(id); setQuery(''); if (innerWidth <= 900) setSide(false) }
+  const open = (id: string) => { setPageId(id); setHome(false); setQuery(''); if (innerWidth <= 900) setSide(false) }
   const ask = (title: string, value: string, ok: (v: string) => void) => setDialog({ kind: 'name', title, value, ok })
 
   function addFolder(parentId: string | null) {
@@ -528,13 +528,13 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <button aria-label="Menu" title="Cahiers" aria-expanded={side && tab === 'books'} onClick={() => togglePanel('books')}>☰</button>
+        <button aria-label="Menu" title="Cahiers" aria-expanded={!home && side && tab === 'books'} onClick={() => { if (home) { setHome(false); setTab('books'); setSide(true) } else togglePanel('books') }}>☰</button>
         <button aria-label="Mes notes" title="Mes notes" onClick={() => setHome(true)}>📚</button>
         <strong className="brand">Civil Notes AI</strong>
         <input className="title" aria-label="Titre de la page" placeholder={`${notebook.name} · page ${index + 1}`} value={page.title} onChange={(e) => patchPage(page.id, { title: e.target.value })} />
         <span className={'status ' + status} role="status">{status === 'ok' ? '✓ Enregistré' : status === 'saving' ? 'Enregistrement…' : '⚠ Non enregistré'}</span>
         <button aria-label="Enregistrer un fichier" title="Enregistrer sous (Ctrl+S)" onClick={() => setDialog({ kind: 'saveas' })}>💾</button>
-        <button aria-label="Chercher un mot-clé" title="Rechercher (Ctrl+F)" aria-pressed={searching} onClick={() => setSearching(!searching)}>🔍</button>
+        <button aria-label="Chercher un mot-clé" title="Rechercher (Ctrl+F)" aria-pressed={searching} onClick={() => { setSearching(home || !searching); setHome(false) }}>🔍</button>
         <button aria-label="Favori page" aria-pressed={page.favorite} onClick={() => patchPage(page.id, { favorite: !page.favorite })}>{page.favorite ? '★' : '☆'}</button>
       </header>
 
@@ -558,7 +558,7 @@ export default function App() {
           <button key={id} aria-pressed={ribbon === id} onClick={() => setRibbon(id)}>{label}</button>
         ))}
       </div>
-      <nav className="ribbon" aria-label="Ruban">
+      <nav className="ribbon" aria-label="Ruban" onClick={(e) => { const b = (e.target as HTMLElement).closest('button'); if (b && !b.closest('[data-stay]')) setHome(false) }}>
         {ribbon === 'home' && (page.sheet ? <p>Feuille de calcul : modifiez les cellules dans le tableau ci-dessous.</p> : (
           <>
             {group('Annulation', <>
@@ -624,8 +624,8 @@ export default function App() {
               </>)}
             </>}
             {group('Page', command('▦', 'Modèle de page', () => (page.pdf || page.bg || page.sheet ? setNotice('Le format d’une page importée ne se change pas.') : setDialog({ kind: 'paper' }))))}
-            {group('Thème', command(dark ? '☀️' : '🌙', dark ? 'Mode clair' : 'Mode sombre', () => setDark(!dark)))}
-            {group('Démarrage', <button aria-pressed={homeAtStart} onClick={() => setHomeAtStart(!homeAtStart)}>Ouvrir sur « Mes notes »</button>)}
+            <div data-stay className="contents">{group('Thème', command(dark ? '☀️' : '🌙', dark ? 'Mode clair' : 'Mode sombre', () => setDark(!dark)))}</div>
+            <div data-stay className="contents">{group('Démarrage', <button aria-pressed={homeAtStart} onClick={() => setHomeAtStart(!homeAtStart)}>Ouvrir sur « Mes notes »</button>)}</div>
             {group('Aide', command('🩺', 'Diagnostic S Pen', () => setDiag(!diag)))}
           </>
         )}
@@ -643,16 +643,15 @@ export default function App() {
         </>
       )}
 
-      {home && (
-        <Home library={lib} onClose={() => setHome(false)}
-          onOpen={(id) => { open(id); setHome(false) }}
-          onNew={() => addNotebook(null, () => setHome(false))}
-          onImport={() => { setHome(false); officeInput.current!.click() }}
-          onFavorite={(n) => patchNotebook(n.id, { favorite: !n.favorite })} />
-      )}
-
       <div className="body">
-        {side && (
+        {home && (
+          <Home library={lib} beside={side && tab === 'file'} onClose={() => setHome(false)}
+            onOpen={(id) => { open(id); setHome(false) }}
+            onNew={() => addNotebook(null, () => setHome(false))}
+            onImport={() => { setHome(false); officeInput.current!.click() }}
+            onFavorite={(n) => patchNotebook(n.id, { favorite: !n.favorite })} />
+        )}
+        {side && !(home && tab === 'books') && (
           <aside>
             {tab === 'file' ? (
               <div className="menu" role="menu" onClick={(e) => { if (innerWidth <= 900 && (e.target as HTMLElement).closest('[role=menuitem]')) setSide(false) }}>
@@ -763,7 +762,7 @@ export default function App() {
         </main>
       </div>
 
-      <footer>
+      <footer hidden={home}>
         <button aria-label="Page précédente" disabled={index === 0} onClick={() => open(notebook.pageIds[index - 1])}>‹</button>
         <span data-testid="pageno">Page {index + 1} / {notebook.pageIds.length}</span>
         <button aria-label="Page suivante" disabled={index === notebook.pageIds.length - 1} onClick={() => open(notebook.pageIds[index + 1])}>›</button>

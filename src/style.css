@@ -161,7 +161,7 @@ mark { background:#fde047; color:#111827; }
 .dialog .choices small { display:block; color:var(--muted); font-size:12px; }
 
 /* Écran « Mes notes ». */
-.home { position:fixed; inset:0; z-index:8; overflow-y:auto; padding:0 16px 24px; background:var(--bg); }
+.home { position:absolute; inset:0; z-index:3; overflow-y:auto; padding:0 16px 24px; background:var(--bg); }
 .home-head { position:sticky; top:0; z-index:1; display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:12px 0; background:var(--bg); }
 .home h1 { font-size:24px; margin:0 8px 0 0; }
 .home-head input { flex:1; min-width:180px; }
@@ -175,3 +175,6 @@ mark { background:#fde047; color:#111827; }
 .thumb { display:grid; place-items:center; height:200px; overflow:hidden; border:1px solid var(--line); border-radius:8px; background:#fff; font-size:48px; }
 .thumb img { width:100%; height:100%; object-fit:cover; object-position:top; }
 .note-card .star { position:absolute; top:12px; right:12px; min-width:36px; min-height:36px; padding:0; background:var(--panel); }
+.home.beside { left:290px; }
+.ribbon .contents { display:contents; }
+footer[hidden] { display:none; }

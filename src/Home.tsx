@@ -43,9 +43,9 @@ export function notes(lib: Library) {
   }).sort((a, b) => b.at - a.at)
 }
 
-interface Props { library: Library; onOpen(pageId: string): void; onNew(): void; onImport(): void; onFavorite(n: Notebook): void; onClose(): void }
+interface Props { library: Library; beside: boolean; onOpen(pageId: string): void; onNew(): void; onImport(): void; onFavorite(n: Notebook): void; onClose(): void }
 
-export function Home({ library, onOpen, onNew, onImport, onFavorite, onClose }: Props) {
+export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onClose }: Props) {
   const [query, setQuery] = useState('')
   const [byName, setByName] = useState(false)
   const all = notes(library)
@@ -66,7 +66,7 @@ export function Home({ library, onOpen, onNew, onImport, onFavorite, onClose }: 
   )
 
   return (
-    <div className="home" data-testid="home">
+    <div className={beside ? 'home beside' : 'home'} data-testid="home">
       <div className="home-head">
         <h1>Mes notes</h1>
         <input type="search" aria-label="Chercher dans mes notes" placeholder="Chercher dans mes notes" value={query} onChange={(e) => setQuery(e.target.value)} />

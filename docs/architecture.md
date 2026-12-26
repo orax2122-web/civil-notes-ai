@@ -122,3 +122,7 @@ Enregistrement automatique annoncé ; 💾 / Ctrl+S ouvre « Enregistrer sous »
 ## 0.15 : écran « Mes notes »
 
 Affiché à l'ouverture (désactivable dans Affichage) : 4 notes récentes, puis toutes les notes, avec vignettes, recherche et tri. 📚 y revient.
+
+## 0.16 : menu sur « Mes notes »
+
+L'en-tête et le ruban restent visibles au-dessus de l'écran ; une commande du ruban revient à la page.
