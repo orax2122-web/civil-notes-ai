@@ -25,6 +25,8 @@ interface Props {
 export function HomeSide({ view, folders, counts, onView, onSettings, onNewFolder, onRenameFolder, onDeleteFolder }: Props) {
   const [toggled, setToggled] = useState<Set<string>>(new Set())
   const [manage, setManage] = useState(false)
+  // La liste entière reste repliée tant qu'on ne touche pas « Dossiers ».
+  const [unfolded, setUnfolded] = useState(false)
   const row = (id: View, icon: string, label: string, count: number) => (
     <button className="side-row" aria-current={view === id ? 'true' : undefined} onClick={() => onView(id)}>
       <span aria-hidden="true">{icon}</span><span>{label}</span><small>{count}</small>
@@ -61,10 +63,12 @@ export function HomeSide({ view, folders, counts, onView, onSettings, onNewFolde
       {row('fav', '⭐', 'Favoris', counts.fav)}
       {row('trash', '🗑', 'Corbeille', counts.trash)}
       <hr />
-      <div className="side-title"><span aria-hidden="true">🗂</span><span>Dossiers</span><small>{folders.length}</small></div>
-      {tree(null, 0)}
+      <button className="side-title" aria-expanded={unfolded || manage} onClick={() => { setUnfolded(!(unfolded || manage)); setManage(false) }}>
+        <span aria-hidden="true">🗂</span><span>Dossiers</span><small>{unfolded || manage ? '⌄' : '›'}</small>
+      </button>
+      {(unfolded || manage) && tree(null, 0)}
       {manage && <button className="side-row" onClick={() => onNewFolder(null)}><span aria-hidden="true">＋</span><span>Nouveau dossier</span></button>}
-      <button className="manage" aria-pressed={manage} onClick={() => setManage(!manage)}>{manage ? 'Terminer la gestion' : 'Gérer les dossiers'}</button>
+      <button className="manage" aria-pressed={manage} onClick={() => { setManage(!manage); setUnfolded(true) }}>{manage ? 'Terminer la gestion' : 'Gérer les dossiers'}</button>
     </nav>
   )
 }

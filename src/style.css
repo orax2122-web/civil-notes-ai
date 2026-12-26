@@ -320,7 +320,7 @@ footer[hidden] { display:none; }
 .side-row[aria-current=true] { background:var(--on); font-weight:700; }
 .side-row > span:nth-child(2), .side-title > span:nth-child(2) { flex:1; min-width:0; overflow-wrap:anywhere; }
 .side-row small, .side-title small { color:var(--muted); }
-.side-title { padding:6px 10px; }
+.side-title { padding:6px 10px; border:0; background:none; min-height:44px; flex:none; }
 .side-folder { display:flex; align-items:center; min-width:0; }
 .side-folder .side-row { flex:1; min-width:0; width:auto; }
 .side-folder .twist { border:0; background:none; min-width:30px; padding:0; }
