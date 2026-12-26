@@ -126,3 +126,7 @@ Affiché à l'ouverture (désactivable dans Affichage) : 4 notes récentes, puis
 ## 0.16 : menu sur « Mes notes »
 
 L'en-tête et le ruban restent visibles au-dessus de l'écran ; une commande du ruban revient à la page.
+
+## 0.17 : essai du moteur Python
+
+Page séparée `essai-moteur/`. `scripts/fetch-engine.mjs` prépare `dist/pyodide` (Pyodide 314.0.8, SymPy, NumPy, SciPy, environ 35 Mo) au moment de la construction ; le service worker le met en réserve au premier usage. Dans un environnement avec relais réseau : `NODE_USE_ENV_PROXY=1 npm run build`.

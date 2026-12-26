@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Essai du moteur de calcul</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 20px; max-width: 760px; margin-inline: auto; background: #f4f6fa; color: #111827; }
+  button { font-size: 18px; padding: 14px 24px; border: 0; border-radius: 12px; background: #1e4e8c; color: #fff; }
+  button:disabled { opacity: .5; }
+  li { background: #fff; border: 1px solid #d5dbe6; border-radius: 10px; padding: 10px 12px; margin: 8px 0; list-style: none; overflow-wrap: anywhere; }
+  ul { padding: 0; } small { color: #64748b; } #state { font-weight: 600; }
+</style>
+<h1>Essai du moteur de calcul</h1>
+<p>Premier lancement : quelques dizaines de Mo à télécharger, de préférence en Wi-Fi. Relance ensuite sans connexion.</p>
+<button id="go">Lancer l'essai</button>
+<p id="state" role="status"></p>
+<ul id="results"></ul>
+<p><a href="../">Retour à Civil Notes AI</a></p>
+<script>
+  const go = document.getElementById('go'), state = document.getElementById('state'), results = document.getElementById('results')
+  const controlled = 'serviceWorker' in navigator ? navigator.serviceWorker.register('../sw.js').then(() => navigator.serviceWorker.ready).then(() => navigator.serviceWorker.controller || new Promise((ok) => navigator.serviceWorker.addEventListener('controllerchange', ok, { once: true }))).catch(() => {}) : Promise.resolve()
+  go.onclick = async () => {
+    go.disabled = true; results.textContent = ''; state.textContent = 'Préparation…'
+    await controlled // pour que les fichiers soient mis en réserve dès ce premier lancement
+    await fetch(location.href).catch(() => {}) // la page elle-même aussi
+    const worker = new Worker('worker.js', { type: 'module' })
+    const end = (text) => { state.textContent = text; go.disabled = false; worker.terminate() }
+    worker.onerror = (e) => end('Échec : ' + (e.message || 'le moteur ne démarre pas sur cet appareil.'))
+    worker.onmessage = ({ data }) => {
+      if (data.step) state.textContent = data.step
+      else if (data.error) end('Échec : ' + data.error)
+      else if (data.done) end('Essai réussi. Envoie une capture de cet écran.')
+      else {
+        const li = document.createElement('li'), b = document.createElement('b'), v = document.createElement('div'), s = document.createElement('small')
+        b.textContent = data.name; v.textContent = data.value; s.textContent = data.time
+        li.append(b, v, s); results.append(li)
+      }
+    }
+    worker.postMessage('go')
+  }
+</script>
+</html>
