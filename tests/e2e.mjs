@@ -123,6 +123,39 @@ for (const [name, offset] of [['Équerre', 100], ['Rapporteur', 80]]) {
   await click(name); await click('Règle')
 }
 
+// Image de fond : choisie, réglée, reprise par la page suivante, puis retirée.
+{
+  const pages = () => page.evaluate(() => new Promise((res) => {
+    indexedDB.open('civil-notes-ai').onsuccess = (e) => { e.target.result.transaction('pages').objectStore('pages').getAll().onsuccess = (x) => res(x.target.result) }
+  }))
+  const marked = async () => { await page.waitForTimeout(700); return (await pages()).filter((p) => p.wallpaper) }
+  const png = await page.evaluate(() => { const cv = document.createElement('canvas'); cv.width = 400; cv.height = 300; const g = cv.getContext('2d'); const f = g.createLinearGradient(0, 0, 400, 300); f.addColorStop(0, '#0ea5e9'); f.addColorStop(1, '#16a34a'); g.fillStyle = f; g.fillRect(0, 0, 400, 300); return cv.toDataURL().split(',')[1] })
+  await click('+ Page'); await click('Options')
+  await page.getByTestId('wallpaper-input').setInputFiles({ name: 'fond.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await click('Entière')
+  await page.getByLabel('Intensité de l’image de fond').fill('60')
+  let found = await marked()
+  assert.equal(found.length, 1); assert.deepEqual([found[0].wallpaper.fit, found[0].wallpaper.opacity], ['contain', 0.6])
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/fond.png` })
+  await click('+ Page')
+  assert.equal((await marked()).length, 2, 'la nouvelle page garde le fond')
+  await click('Retirer le fond')
+  assert.equal((await marked()).length, 1)
+  for (let i = 0; i < 2; i++) { await click('Supprimer la page'); await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click(); await page.waitForTimeout(300) }
+  await click('Accueil'); await click('Stylo')
+}
+
+// Thèmes sombres : la palette et la feuille sombre s'appliquent puis se retirent.
+{
+  await click('Options'); await click('Thème Forêt')
+  const look = () => page.evaluate(() => ({ ...document.documentElement.dataset, panel: getComputedStyle(document.documentElement).getPropertyValue('--panel').trim() }))
+  assert.deepEqual(await look(), { theme: 'dark', palette: 'forest', paper: 'light', panel: '#10261a' })
+  await click('Feuille sombre')
+  assert.match(await page.getByTestId('canvas').evaluate((e) => getComputedStyle(e).filter), /invert/)
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/theme.png` })
+  await click('Feuille sombre'); await click('Mode clair'); await click('Accueil'); await click('Stylo')
+}
+
 // Bouton du S Pen : enfoncé au contact, puis enfoncé après le contact.
 await click('Règle'); await click('Stylo')
 
@@ -214,7 +247,7 @@ const resumed = (await elements()).at(-1)
 assert.equal(resumed.type, 'stroke', 'pause puis reprise')
 assert.ok(resumed.pts.at(-1)[0] - resumed.pts[0][0] > 150, 'trait complet')
 
-await click('Affichage'); await page.getByRole('button', { name: 'Diagnostic S Pen' }).click()
+await click('Options'); await page.getByRole('button', { name: 'Diagnostic S Pen' }).click()
 await pen('mousePressed', 200, 600, 'right', 2); await pen('mouseReleased', 200, 600, 'right', 0)
 assert.match(await page.getByTestId('diag').innerText(), /down pen b=2 bs=2/, 'diagnostic')
 

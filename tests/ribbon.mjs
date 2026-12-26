@@ -2,7 +2,8 @@
 const TABS = {
   Accueil: ['Annuler', 'Rétablir', 'Stylo', 'Stylo plume', 'Crayon', 'Surligneur', 'Gomme', 'Sélection', 'Déplacer la page'],
   Insertion: ['Texte', 'Commentaire', 'Droite', 'Rectangle', 'Ellipse', 'Capture de zone'],
-  Affichage: ['Règle', 'Formes auto', 'Dessin au doigt', "Ajuster à l'écran", 'Zoom avant', 'Zoom arrière', 'Modèle de page', 'Mode sombre'],
+  Affichage: ['Règle', 'Équerre', 'Rapporteur', "Ajuster à l'écran", 'Zoom avant', 'Zoom arrière'],
+  Options: ['Formes auto', 'Dessin au doigt', 'Modèle de page', 'Mode sombre'],
 }
 /** Ouvre l'onglet voulu avant de toucher la commande. */
 export async function reach(page, name) {

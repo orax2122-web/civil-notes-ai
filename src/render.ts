@@ -1,5 +1,5 @@
 import { getStroke } from 'perfect-freehand'
-import { MM, type Element, type ImageElement, type Paper } from './model'
+import { MM, type Element, type ImageElement, type Paper, type Wallpaper } from './model'
 import { hits, outline } from './geometry'
 import { imageFor } from './assets'
 
@@ -112,6 +112,17 @@ function wrapText(c: CanvasRenderingContext2D, text: string, width: number) {
     }
     return [...lines, current]
   })
+}
+
+/** Image de fond : « multiply » laisse le quadrillage du papier visible au travers. */
+export function drawWallpaper(c: CanvasRenderingContext2D, paper: Paper, img: CanvasImageSource & { width: number; height: number }, { fit, opacity }: Wallpaper) {
+  const w = paper.width * MM, h = paper.height * MM
+  const k = (fit === 'cover' ? Math.max : Math.min)(w / img.width, h / img.height)
+  c.save()
+  c.beginPath(); c.rect(0, 0, w, h); c.clip()
+  c.globalAlpha = opacity; c.globalCompositeOperation = 'multiply'
+  c.drawImage(img, (w - img.width * k) / 2, (h - img.height * k) / 2, img.width * k, img.height * k)
+  c.restore()
 }
 
 export function drawElement(c: CanvasRenderingContext2D, e: Element, done = true) {

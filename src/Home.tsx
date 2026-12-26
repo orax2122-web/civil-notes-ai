@@ -38,7 +38,7 @@ export function notes(lib: Library) {
     const last = pages.reduce((a, b) => (b.updatedAt > a.updatedAt ? b : a))
     // La vignette sert de couverture : première page qui contient quelque chose.
     const ordered = notebook.pageIds.flatMap((id) => pages.find((p) => p.id === id) ?? [])
-    const cover = ordered.find((p) => p.elements.length || p.pdf || p.bg || p.sheet) ?? last
+    const cover = ordered.find((p) => p.elements.length || p.pdf || p.bg || p.sheet || p.wallpaper) ?? last
     return [{ notebook, page: last, cover, count: pages.length, at: Math.max(last.updatedAt, notebook.updatedAt) }]
   }).sort((a, b) => b.at - a.at)
 }

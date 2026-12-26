@@ -11,6 +11,7 @@ import { Calculator } from './Calculator'
 import { SearchWindow } from './SearchWindow'
 import { Home } from './Home'
 import { bounds } from './geometry'
+import { THEMES } from './themes'
 import { SciModule } from './sci/SciModule'
 import { backupAge, canShare, lastBackup, markBackup, needsBackup, shareFile } from './safety'
 import { ToolDialog, type Result, type ToolKind } from './eng/Tools'
@@ -101,11 +102,12 @@ export default function App() {
   const [tool, setTool] = useState<ToolKind | null>(null)
   const [sizing, setSizing] = useState<{ tool: Tool; left: number; top: number } | null>(null)
   const press = useRef<{ timer?: number; long?: boolean }>({})
-  const [ribbon, setRibbon] = useState<'home' | 'insert' | 'tools' | 'view'>('home')
+  const [ribbon, setRibbon] = useState<'home' | 'insert' | 'tools' | 'view' | 'options'>('home')
   const [tab, setTab] = useState<'file' | 'books'>('books')
   const [editImage, setEditImage] = useState<ImageElement | null>(null)
   const photoInput = useRef<HTMLInputElement>(null)
   const imageInput = useRef<HTMLInputElement>(null)
+  const wallpaperInput = useRef<HTMLInputElement>(null)
   const lastPen = useRef<Tool>('ball')
   const officeInput = useRef<HTMLInputElement>(null)
   const history = useRef(new Map<string, { undo: Element[][]; redo: Element[][] }>())
@@ -150,6 +152,10 @@ export default function App() {
   useEffect(() => { setPref('settings', settings) }, [settings])
   useEffect(() => { setPref('home', homeAtStart) }, [homeAtStart])
   useEffect(() => { setPref('dark', dark); document.documentElement.dataset.theme = dark ? 'dark' : 'light' }, [dark])
+  const [palette, setPalette] = useState<string>(() => pref('palette', 'slate'))
+  const [darkPaper, setDarkPaper] = useState<boolean>(() => pref('darkPaper', false))
+  useEffect(() => { setPref('palette', palette); document.documentElement.dataset.palette = palette }, [palette])
+  useEffect(() => { setPref('darkPaper', darkPaper); document.documentElement.dataset.paper = darkPaper ? 'dark' : 'light' }, [darkPaper])
   useEffect(() => { if (pageId) setPref('page', pageId) }, [pageId])
 
   const page = lib?.pages.find((p) => p.id === pageId) ?? lib?.pages.find((p) => p.id === lib.notebooks[0]?.pageIds[0])
@@ -380,6 +386,25 @@ export default function App() {
     } catch {
       setNotice("Cette image ne peut pas être lue.")
     }
+  }
+
+  async function setWallpaper(f: File) {
+    const target = page!
+    try {
+      const photo = await preparePhoto(f)
+      const asset = await addAsset(f.name || 'fond.jpg', 'image/jpeg', photo.data)
+      // Pâle par défaut, pour que l'écriture reste lisible.
+      patchPage(target.id, { wallpaper: { asset: asset.id, fit: target.wallpaper?.fit ?? 'cover', opacity: target.wallpaper?.opacity ?? 0.4 } })
+    } catch {
+      setNotice('Cette image ne peut pas être lue.')
+    }
+  }
+
+  /** Donne à toutes les pages écrites du cahier le même fond que la page courante (ou le retire). */
+  function wallpaperEverywhere() {
+    const wallpaper = page!.wallpaper, ids = new Set(notebook!.pageIds)
+    mutate((l) => ({ ...l, pages: l.pages.map((p) => (ids.has(p.id) && !p.pdf && !p.bg && !p.sheet ? { ...p, wallpaper, updatedAt: Date.now() } : p)) }))
+    setNotice('Fond appliqué à tout le cahier.')
   }
 
   /** Place le résultat d'un outil sous le contenu existant, ou sur une nouvelle page. */
@@ -633,6 +658,7 @@ export default function App() {
         <button aria-label="Favori page" aria-pressed={page.favorite} onClick={() => patchPage(page.id, { favorite: !page.favorite })}>{page.favorite ? '★' : '☆'}</button>
       </header>
 
+      <input ref={wallpaperInput} data-testid="wallpaper-input" type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setWallpaper(f); e.target.value = '' }} />
       <input ref={photoInput} data-testid="photo-input" type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = '' }} />
       <input ref={imageInput} data-testid="image-input" type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = '' }} />
       <input ref={officeInput} data-testid="office-input" type="file" accept=".docx,.xlsx,.pptx,.csv,.doc,.xls,.ppt,.pdf" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; importOffice(f) }} />
@@ -649,7 +675,7 @@ export default function App() {
 
       <div className="ribbon-tabs">
         <button className="file-tab" aria-pressed={side && tab === 'file'} onClick={() => togglePanel('file')}>Fichier</button>
-        {([['home', 'Accueil'], ['insert', 'Insertion'], ['tools', 'Outils'], ['view', 'Affichage']] as const).map(([id, label]) => (
+        {([['home', 'Accueil'], ['insert', 'Insertion'], ['tools', 'Outils'], ['view', 'Affichage'], ['options', 'Options']] as const).map(([id, label]) => (
           <button key={id} aria-pressed={ribbon === id} onClick={() => setRibbon(id)}>{label}</button>
         ))}
       </div>
@@ -672,7 +698,7 @@ export default function App() {
         ))}
         {ribbon === 'insert' && (
           <>
-            {group('Pages', command('📄', 'Page vierge', () => insertPage(newPage(notebook.id, page.paper), index + 1)))}
+            {group('Pages', command('📄', 'Page vierge', () => insertPage({ ...newPage(notebook.id, page.paper), wallpaper: page.wallpaper }, index + 1)))}
             {group('Fichiers', <>
               {command('📥', 'Importer', () => officeInput.current!.click())}
               {!page.sheet && command('📷', 'Photo', () => photoInput.current!.click())}
@@ -709,22 +735,46 @@ export default function App() {
         )}
         {ribbon === 'view' && (
           <>
-            {!page.sheet && <>
+            {page.sheet ? <p>Feuille de calcul : pas de zoom ni d’instruments.</p> : <>
               {group('Zoom', <>
                 <button aria-label="Zoom arrière" title="Zoom arrière" onClick={() => canvas.current?.zoom(1 / 1.25)}>−</button>
                 <button aria-label="Ajuster à l'écran" title="Ajuster à l'écran" onClick={() => canvas.current?.fit()}>⤢</button>
                 <button aria-label="Zoom avant" title="Zoom avant" onClick={() => canvas.current?.zoom(1.25)}>+</button>
               </>)}
-              {group('Écriture', <>
+              {group('Instruments', <>
                 <button title="Règle" aria-label="Règle" aria-pressed={settings.ruler} onClick={() => set({ ruler: !settings.ruler })}>📏 Règle</button>
                 <button title="Équerre" aria-label="Équerre" aria-pressed={!!settings.square} onClick={() => set({ square: !settings.square })}>📐 Équerre</button>
                 <button title="Rapporteur" aria-label="Rapporteur" aria-pressed={!!settings.protractor} onClick={() => set({ protractor: !settings.protractor })}>◗ Rapporteur</button>
-                <button title="Maintenir le stylet immobile en fin de trait pour obtenir une forme nette" aria-pressed={settings.autoShape} onClick={() => set({ autoShape: !settings.autoShape })}>Formes auto</button>
-                <button title="Désactivé : le doigt déplace la page, seul le stylet écrit" aria-pressed={settings.finger} onClick={() => set({ finger: !settings.finger })}>Dessin au doigt</button>
-              </>)}
+                                              </>)}
             </>}
+                      </>
+        )}
+        {ribbon === 'options' && (
+          <>
+            {!page.sheet && !page.pdf && !page.bg && group('Arrière-plan', <>
+              {command('🏞', page.wallpaper ? 'Changer l’image' : 'Image de fond', () => wallpaperInput.current!.click())}
+              {page.wallpaper && <div data-stay className="wallpaper-settings">
+                <label>Intensité
+                  <input type="range" aria-label="Intensité de l’image de fond" min={10} max={100} step={5} value={Math.round(page.wallpaper.opacity * 100)} onChange={(e) => patchPage(page.id, { wallpaper: { ...page.wallpaper!, opacity: Number(e.target.value) / 100 } })} />
+                </label>
+                <button aria-pressed={page.wallpaper.fit === 'cover'} title="L’image couvre toute la feuille" onClick={() => patchPage(page.id, { wallpaper: { ...page.wallpaper!, fit: 'cover' } })}>Remplir</button>
+                <button aria-pressed={page.wallpaper.fit === 'contain'} title="L’image est visible en entier" onClick={() => patchPage(page.id, { wallpaper: { ...page.wallpaper!, fit: 'contain' } })}>Entière</button>
+              </div>}
+              {page.wallpaper && <>
+                <button onClick={wallpaperEverywhere}>Tout le cahier</button>
+                <button onClick={() => patchPage(page.id, { wallpaper: undefined })}>Retirer le fond</button>
+              </>}
+            </>)}
             {group('Page', command('▦', 'Modèle de page', () => (page.pdf || page.bg || page.sheet ? setNotice('Le format d’une page importée ne se change pas.') : setDialog({ kind: 'paper' }))))}
-            <div data-stay className="contents">{group('Thème', command(dark ? '☀️' : '🌙', dark ? 'Mode clair' : 'Mode sombre', () => setDark(!dark)))}</div>
+            <div data-stay className="contents">{group('Thème', <>
+              {command(dark ? '☀️' : '🌙', dark ? 'Mode clair' : 'Mode sombre', () => setDark(!dark))}
+              {THEMES.map(([id, name, back, accent]) => <button key={id} className="theme-swatch" aria-label={`Thème ${name}`} title={name} aria-pressed={dark && palette === id} style={{ background: `linear-gradient(135deg, ${back} 55%, ${accent} 55%)` }} onClick={() => { setPalette(id); setDark(true) }} />)}
+              {dark && <button aria-pressed={darkPaper} title="Affiche la feuille en sombre ; l’impression et les PDF restent clairs" onClick={() => setDarkPaper(!darkPaper)}>Feuille sombre</button>}
+            </>)}</div>
+            {group('Préférences', <>
+              <button title="Maintenir le stylet immobile en fin de trait pour obtenir une forme nette" aria-pressed={settings.autoShape} onClick={() => set({ autoShape: !settings.autoShape })}>Formes auto</button>
+              <button title="Désactivé : le doigt déplace la page, seul le stylet écrit" aria-pressed={settings.finger} onClick={() => set({ finger: !settings.finger })}>Dessin au doigt</button>
+            </>)}
             <div data-stay className="contents">{group('Démarrage', <button aria-pressed={homeAtStart} onClick={() => setHomeAtStart(!homeAtStart)}>Ouvrir sur « Mes notes »</button>)}</div>
             {group('Aide', command('🩺', 'Diagnostic S Pen', () => setDiag(!diag)))}
           </>
@@ -865,7 +915,7 @@ export default function App() {
         <span data-testid="pageno">Page {index + 1} / {notebook.pageIds.length}</span>
         <button aria-label="Page suivante" disabled={index === notebook.pageIds.length - 1} onClick={() => open(notebook.pageIds[index + 1])}>›</button>
         <span className="sep" />
-        <button onClick={() => insertPage(newPage(notebook.id, page.paper), index + 1)}>+ Page</button>
+        <button onClick={() => insertPage({ ...newPage(notebook.id, page.paper), wallpaper: page.wallpaper }, index + 1)}>+ Page</button>
         <button onClick={() => insertPage({ ...page, id: uid(), favorite: false, updatedAt: Date.now(), elements: page.elements.map((e) => ({ ...e, id: uid() })), bookmark: undefined }, index + 1)}>Dupliquer</button>
         <button aria-label="Avancer la page" onClick={() => reorder(-1)}>⇤</button>
         <button aria-label="Reculer la page" onClick={() => reorder(1)}>⇥</button>
