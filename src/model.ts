@@ -53,6 +53,8 @@ export interface Folder { id: string; name: string; parentId: string | null; upd
 export interface Notebook {
   id: string; name: string; folderId: string | null; favorite: boolean
   pageIds: string[]; updatedAt: number
+  /** Date de mise à la corbeille ; le cahier y reste jusqu'à sa suppression définitive. */
+  deletedAt?: number
   /** Place choisie à la main sur « Mes notes ». */
   order?: number
 }
@@ -145,4 +147,10 @@ export function search(lib: Library, query: string) {
     const at = Math.max(0, fold(hit).indexOf(q) - 20)
     return [{ page: p, notebook: nb, excerpt: hit.slice(at, at + 60) }]
   })
+}
+
+/** La bibliothèque telle qu'on l'utilise : sans les cahiers de la corbeille ni leurs pages. */
+export function withoutTrash(lib: Library): Library {
+  const gone = new Set(lib.notebooks.filter((n) => n.deletedAt).map((n) => n.id))
+  return gone.size ? { ...lib, notebooks: lib.notebooks.filter((n) => !gone.has(n.id)), pages: lib.pages.filter((p) => !gone.has(p.notebookId)) } : lib
 }

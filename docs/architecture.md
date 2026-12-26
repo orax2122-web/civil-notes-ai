@@ -190,3 +190,7 @@ Gomme partielle (`cutStroke`), copier-coller entre pages, changement de page par
 
 Rangement manuel (`Notebook.order`, tri « mon ordre »), dossier, renommage et suppression depuis « Mes notes ».
 0.34 : le rangement se fait en glissant les cartes (mode « Déplacer »).
+
+## 0.35 : dossiers et corbeille sur « Mes notes »
+
+`HomeSide.tsx` ; `Notebook.deletedAt`, et `withoutTrash` masque la corbeille au reste de l'application (les sauvegardes l'incluent).

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Canvas, type Area, type CanvasHandle, type Settings, type Tool } from './Canvas'
 import { diff, load, write } from './db'
-import { DEFAULT_PAPER, MM, TEMPLATES, mergeLibrary, newPage, parseBackup, search, uid, BOOKMARK_COLORS, NOTE_COLORS, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
+import { DEFAULT_PAPER, MM, TEMPLATES, mergeLibrary, newPage, parseBackup, search, uid, withoutTrash, BOOKMARK_COLORS, NOTE_COLORS, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
 import { canChoosePlace, saveFile } from './files'
 import { capture, exportPdf, pngBytes } from './export'
 import { addAsset, preparePhoto, readPdf } from './assets'
@@ -81,7 +81,8 @@ const pref = <T,>(key: string, fallback: T): T => {
 const setPref = (key: string, v: unknown) => { try { localStorage.setItem('cn:' + key, JSON.stringify(v)) } catch { /* facultatif */ } }
 
 export default function App() {
-  const [lib, setLib] = useState<Library | null>(null)
+  const [full, setLib] = useState<Library | null>(null)
+  const lib = useMemo(() => full && withoutTrash(full), [full])
   const libRef = useRef<Library>({ folders: [], notebooks: [], pages: [] })
   const [pageId, setPageId] = useState<string>(pref('page', ''))
   const [status, setStatus] = useState<'ok' | 'saving' | 'error'>('ok')
@@ -282,10 +283,15 @@ export default function App() {
       then?.()
     })
   }
+  /** Suppression sans retour possible, réservée à la corbeille. */
+  function purge(ids: string[]) {
+    const names = full!.notebooks.filter((n) => ids.includes(n.id)).map((n) => `« ${n.name} »`).join(', ')
+    setDialog({ kind: 'confirm', title: `Supprimer définitivement ${names} ? Ses pages seront perdues.`, ok: () =>
+      mutate((l) => ({ ...l, notebooks: l.notebooks.filter((x) => !ids.includes(x.id)), pages: l.pages.filter((p) => !ids.includes(p.notebookId)) })) })
+  }
   function deleteNotebook(n: Notebook) {
     if (lib!.notebooks.length === 1) return setNotice('Impossible de supprimer le dernier cahier.')
-    setDialog({ kind: 'confirm', title: `Supprimer définitivement « ${n.name} » et ses ${n.pageIds.length} page(s) ?`, ok: () =>
-      mutate((l) => ({ ...l, notebooks: l.notebooks.filter((x) => x.id !== n.id), pages: l.pages.filter((p) => p.notebookId !== n.id) })) })
+    setDialog({ kind: 'confirm', title: `Mettre « ${n.name} » et ses ${n.pageIds.length} page(s) à la corbeille ?`, ok: () => patchNotebook(n.id, { deletedAt: Date.now() }) })
   }
   function deleteFolder(f: Folder) {
     setDialog({ kind: 'confirm', title: `Supprimer le dossier « ${f.name} » ? Son contenu sera déplacé au niveau supérieur.`, ok: () =>
@@ -828,13 +834,17 @@ export default function App() {
 
       <div className="body">
         {home && (
-          <Home library={lib} onDelete={deleteNotebook}
+          <Home library={lib} onDelete={deleteNotebook} trash={{ ...full!, notebooks: full!.notebooks.filter((n) => n.deletedAt) }}
+            onRestore={(n) => patchNotebook(n.id, { deletedAt: undefined })} onPurge={purge}
+            onSettings={() => setRibbon('options')}
+            onNewFolder={addFolder} onDeleteFolder={deleteFolder}
+            onRenameFolder={(f) => ask('Renommer le dossier', f.name, (name) => patchFolder(f.id, { name }))}
             onRename={(n) => ask('Renommer le cahier', n.name, (name) => patchNotebook(n.id, { name }))}
             onFolder={(n, folderId) => patchNotebook(n.id, { folderId })}
             onReorder={(ids) => mutate((l) => ({ ...l, notebooks: l.notebooks.map((n) => (ids.includes(n.id) ? { ...n, order: ids.indexOf(n.id) } : n)) }))}
             wallpaper={homeWallpaper} beside={side && tab === 'file'} onClose={() => setHome(false)}
             onOpen={(id) => { open(id); setHome(false) }}
-            onNew={() => addNotebook(null, () => setHome(false))}
+            onNew={(folderId) => addNotebook(folderId, () => setHome(false))}
             onImport={() => { setHome(false); officeInput.current!.click() }}
             onFavorite={(n) => patchNotebook(n.id, { favorite: !n.favorite })} />
         )}

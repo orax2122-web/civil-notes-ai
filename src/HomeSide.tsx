@@ -1,0 +1,68 @@
+/** Panneau de gauche de « Mes notes » : toutes les notes, favoris, corbeille et dossiers. */
+import { useState } from 'react'
+import type { Folder } from './model'
+
+/** « all », « fav », « trash » ou l'identifiant d'un dossier. */
+export type View = string
+
+/** Un dossier et tous ses sous-dossiers. */
+export function folderTree(folders: Folder[], id: string): Set<string> {
+  const ids = new Set([id])
+  for (let size = 0; size !== ids.size;) {
+    size = ids.size
+    for (const f of folders) if (f.parentId && ids.has(f.parentId)) ids.add(f.id)
+  }
+  return ids
+}
+
+interface Props {
+  view: View; folders: Folder[]
+  counts: { all: number; fav: number; trash: number; folder(id: string): number }
+  onView(v: View): void; onSettings(): void
+  onNewFolder(parentId: string | null): void; onRenameFolder(f: Folder): void; onDeleteFolder(f: Folder): void
+}
+
+export function HomeSide({ view, folders, counts, onView, onSettings, onNewFolder, onRenameFolder, onDeleteFolder }: Props) {
+  const [closed, setClosed] = useState<Set<string>>(new Set())
+  const [manage, setManage] = useState(false)
+  const row = (id: View, icon: string, label: string, count: number) => (
+    <button className="side-row" aria-current={view === id ? 'true' : undefined} onClick={() => onView(id)}>
+      <span aria-hidden="true">{icon}</span><span>{label}</span><small>{count}</small>
+    </button>
+  )
+  const toggle = (id: string) => setClosed((old) => { const next = new Set(old); if (!next.delete(id)) next.add(id); return next })
+
+  const tree = (parentId: string | null, depth: number): React.ReactNode => folders.filter((f) => f.parentId === parentId).map((f) => {
+    const children = folders.some((c) => c.parentId === f.id)
+    return (
+      <div key={f.id}>
+        <div className="side-folder" style={{ paddingLeft: depth * 16 }}>
+          {children ? <button className="twist" aria-label={`${closed.has(f.id) ? 'Déplier' : 'Replier'} ${f.name}`} onClick={() => toggle(f.id)}>{closed.has(f.id) ? '›' : '⌄'}</button> : <span className="twist" />}
+          {row(f.id, '📁', f.name, counts.folder(f.id))}
+        </div>
+        {manage && (
+          <div className="side-manage" style={{ paddingLeft: depth * 16 + 40 }}>
+            <button aria-label={`Renommer le dossier ${f.name}`} onClick={() => onRenameFolder(f)}>Renommer</button>
+            <button aria-label={`Sous-dossier dans ${f.name}`} onClick={() => onNewFolder(f.id)}>+ Sous-dossier</button>
+            <button aria-label={`Supprimer le dossier ${f.name}`} onClick={() => onDeleteFolder(f)}>Supprimer</button>
+          </div>
+        )}
+        {!closed.has(f.id) && tree(f.id, depth + 1)}
+      </div>
+    )
+  })
+
+  return (
+    <nav className="home-side" aria-label="Classement des notes">
+      <div className="side-top"><b>Civil Notes</b><button aria-label="Réglages" title="Réglages" onClick={onSettings}>⚙</button></div>
+      {row('all', '📓', 'Toutes les notes', counts.all)}
+      {row('fav', '⭐', 'Favoris', counts.fav)}
+      {row('trash', '🗑', 'Corbeille', counts.trash)}
+      <hr />
+      <div className="side-title"><span aria-hidden="true">🗂</span><span>Dossiers</span><small>{folders.length}</small></div>
+      {tree(null, 0)}
+      {manage && <button className="side-row" onClick={() => onNewFolder(null)}><span aria-hidden="true">＋</span><span>Nouveau dossier</span></button>}
+      <button className="manage" aria-pressed={manage} onClick={() => setManage(!manage)}>{manage ? 'Terminer la gestion' : 'Gérer les dossiers'}</button>
+    </nav>
+  )
+}

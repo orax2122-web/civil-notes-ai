@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { getAsset } from './db'
 import { renderPage } from './export'
-import { fold, search, type Library, type Notebook, type Page } from './model'
+import { fold, search, type Folder, type Library, type Notebook, type Page } from './model'
+import { HomeSide, folderTree, type View } from './HomeSide'
 
 // Les vignettes sont préparées une par une et gardées tant que la page ne change pas.
 const thumbs = new Map<string, string>()
@@ -76,12 +77,16 @@ function useBackdrop(wallpaper?: HomeWallpaper | null) {
 
 type Sort = 'date' | 'nom' | 'ordre'
 
-interface Props { library: Library; beside: boolean; onOpen(pageId: string): void; onNew(): void; onImport(): void; onFavorite(n: Notebook): void; onClose(): void; wallpaper?: HomeWallpaper | null
+interface Props { library: Library; beside: boolean; onOpen(pageId: string): void; onNew(folderId: string | null): void; onImport(): void; onFavorite(n: Notebook): void; onClose(): void; wallpaper?: HomeWallpaper | null
+  /** Cahiers de la corbeille, et la bibliothèque complète pour leurs vignettes. */
+  trash: Library
+  onRestore(n: Notebook): void; onPurge(ids: string[]): void; onSettings(): void
+  onNewFolder(parentId: string | null): void; onRenameFolder(f: Folder): void; onDeleteFolder(f: Folder): void
   onRename(n: Notebook): void; onDelete(n: Notebook): void; onFolder(n: Notebook, folderId: string | null): void
   /** Nouvel ordre choisi à la main : les identifiants des cahiers. */
   onReorder(ids: string[]): void }
 
-export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onClose, wallpaper, onRename, onDelete, onFolder, onReorder }: Props) {
+export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onClose, wallpaper, onRename, onDelete, onFolder, onReorder, trash, onRestore, onPurge, onSettings, onNewFolder, onRenameFolder, onDeleteFolder }: Props) {
   const backdrop = useBackdrop(wallpaper)
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>(() => (localStorage.getItem('cn:sort') as Sort) || 'date')
@@ -90,20 +95,39 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   const [drag, setDrag] = useState<{ id: string; pointer: number; x: number; y: number; scroll: number; dx: number; dy: number; over: string } | null>(null)
   const screen = useRef<HTMLDivElement>(null)
   const choose = (s: Sort) => { setSort(s); try { localStorage.setItem('cn:sort', s) } catch { /* facultatif */ } }
+  const [picked, setView] = useState<View>('all')
+  const [panel, setPanel] = useState(() => innerWidth > 900)
+  // Un dossier supprimé ramène à toutes les notes.
+  const view = ['all', 'fav', 'trash'].includes(picked) || library.folders.some((f) => f.id === picked) ? picked : 'all'
   const all = notes(library)
+  const trashed = notes(trash).filter((n) => n.notebook.deletedAt)
+  const inFolder = (id: string) => { const ids = folderTree(library.folders, id); return all.filter((n) => n.notebook.folderId && ids.has(n.notebook.folderId)) }
+  const shown = view === 'all' ? all : view === 'fav' ? all.filter((n) => n.notebook.favorite) : view === 'trash' ? trashed : inFolder(view)
+  const title = view === 'all' ? 'Toutes mes notes' : view === 'fav' ? 'Favoris' : view === 'trash' ? 'Corbeille' : library.folders.find((f) => f.id === view)!.name
+  function show(v: View) { setView(v); setMoving(false); setQuery(''); if (innerWidth <= 900) setPanel(false) }
   const word = fold(query.trim())
   const found = new Set(search(library, query).map((r) => r.notebook.id))
-  const listed = (word ? all.filter((n) => found.has(n.notebook.id)) : all).slice()
-  if (sort === 'nom') listed.sort((a, b) => a.notebook.name.localeCompare(b.notebook.name, 'fr'))
-  // Un cahier créé depuis le dernier rangement passe en tête.
-  if (sort === 'ordre') listed.sort((a, b) => (a.notebook.order ?? -1) - (b.notebook.order ?? -1))
+  const arrange = (list: typeof all) => {
+    const out = list.slice()
+    if (sort === 'nom') out.sort((a, b) => a.notebook.name.localeCompare(b.notebook.name, 'fr'))
+    // Un cahier créé depuis le dernier rangement passe en tête.
+    if (sort === 'ordre') out.sort((a, b) => (a.notebook.order ?? -1) - (b.notebook.order ?? -1))
+    return out
+  }
+  const listed = arrange(word && view !== 'trash' ? shown.filter((n) => found.has(n.notebook.id)) : shown)
+
+  /** Range la partie affichée sans déranger la place des autres cahiers. */
+  function reorder(ids: string[]) {
+    const part = new Set(ids), queue = ids.slice()
+    onReorder(arrange(all).map((n) => (part.has(n.notebook.id) ? queue.shift()! : n.notebook.id)))
+  }
   const chosen = all.find((n) => n.notebook.id === menu)?.notebook
   const folderName = (id: string | null) => library.folders.find((f) => f.id === id)?.name
 
   /** Mode « déplacer » : la liste entière, dans son ordre actuel, qui devient « mon ordre ». */
   function startMoving() {
     setMenu(null); setQuery(''); setMoving(true)
-    onReorder(listed.map((n) => n.notebook.id))
+    reorder(listed.map((n) => n.notebook.id))
     choose('ordre')
     screen.current?.scrollTo({ top: 0 })
   }
@@ -131,7 +155,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
       const ids = listed.map((n) => n.notebook.id), to = ids.indexOf(drag.over)
       ids.splice(ids.indexOf(drag.id), 1)
       ids.splice(to, 0, drag.id)
-      onReorder(ids)
+      reorder(ids)
     }
     setDrag(null)
   }
@@ -161,13 +185,30 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
     </div>
   )
 
+  const binned = (n: (typeof all)[number]) => (
+    <div className="note-card" key={n.notebook.id} data-testid="binned">
+      <div className="open">
+        <Thumb page={n.cover} />
+        <b>{n.notebook.name}</b>
+        <small>Supprimé {when(n.notebook.deletedAt!)} · {n.count} page{n.count > 1 ? 's' : ''}</small>
+      </div>
+      <button aria-label={`Restaurer ${n.notebook.name}`} onClick={() => onRestore(n.notebook)}>↩ Restaurer</button>
+      <button className="danger" aria-label={`Supprimer définitivement ${n.notebook.name}`} onClick={() => onPurge([n.notebook.id])}>Supprimer définitivement</button>
+    </div>
+  )
+
   return (
-    <div ref={screen} className={'home' + (beside ? ' beside' : '') + (backdrop ? ' pictured' : '')} style={backdrop} data-testid="home">
+    <div className={'home' + (beside ? ' beside' : '') + (backdrop ? ' pictured' : '')} style={backdrop} data-testid="home">
+      {panel && (
+        <HomeSide view={view} folders={library.folders} onView={show} onSettings={onSettings} onNewFolder={onNewFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder}
+          counts={{ all: all.length, fav: all.filter((n) => n.notebook.favorite).length, trash: trashed.length, folder: (id) => inFolder(id).length }} />
+      )}
+      <div className="home-main" ref={screen}>
       <div className="home-head">
+        <button aria-label="Afficher les dossiers" aria-pressed={panel} onClick={() => setPanel(!panel)}>☰</button>
         <h1>Mes notes</h1>
         <input type="search" aria-label="Chercher dans mes notes" placeholder="Chercher dans mes notes" value={query} onChange={(e) => setQuery(e.target.value)} />
         <button onClick={onImport}>📥 Importer</button>
-        <button className="primary" onClick={onNew}>＋ Nouvelle note</button>
         <button onClick={onClose}>Reprendre</button>
       </div>
       {moving && (
@@ -176,17 +217,25 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
           <button className="primary" onClick={stopMoving}>Terminé</button>
         </div>
       )}
-      {!word && !moving && (
+      {!word && !moving && view === 'all' && (
         <>
           <h2>Récentes</h2>
           <div className="recent" data-testid="recent">{all.slice(0, 4).map(card)}</div>
         </>
       )}
       <div className="home-title">
-        <h2>{word ? `${listed.length} résultat(s)` : `Toutes mes notes (${all.length})`}</h2>
-        <button onClick={() => choose(sort === 'date' ? 'nom' : sort === 'nom' ? 'ordre' : 'date')}>Trier : {sort === 'ordre' ? 'mon ordre' : sort}</button>
+        <h2>{word && view !== 'trash' ? `${listed.length} résultat(s)` : `${title} (${shown.length})`}</h2>
+        {view === 'trash' ? (
+          trashed.length > 0 && <button onClick={() => onPurge(trashed.map((n) => n.notebook.id))}>Vider la corbeille</button>
+        ) : (
+          <div className="sci-row">
+            {!moving && listed.length > 1 && !word && <button onClick={startMoving}>✋ Ranger</button>}
+            <button onClick={() => choose(sort === 'date' ? 'nom' : sort === 'nom' ? 'ordre' : 'date')}>Trier : {sort === 'ordre' ? 'mon ordre' : sort}</button>
+          </div>
+        )}
       </div>
-      <div className="grid" data-testid="all-notes">{listed.map(moving ? movable : card)}</div>
+      <div className="grid" data-testid="all-notes">{listed.map(view === 'trash' ? binned : moving ? movable : card)}</div>
+      {!shown.length && <p className="empty">{view === 'trash' ? 'La corbeille est vide.' : view === 'fav' ? 'Touchez ☆ sur une carte pour la retrouver ici.' : 'Aucune note dans ce dossier.'}</p>}
       {chosen && (
         <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) setMenu(null) }}>
           <div className="dialog card-menu" role="dialog" aria-modal="true" aria-label={`Options de ${chosen.name}`}>
@@ -206,6 +255,8 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
           </div>
         </div>
       )}
+      </div>
+      {view !== 'trash' && !moving && <button className="compose" aria-label="＋ Nouvelle note" title="Nouvelle note" onClick={() => onNew(['all', 'fav'].includes(view) ? null : view)}>✎</button>}
     </div>
   )
 }

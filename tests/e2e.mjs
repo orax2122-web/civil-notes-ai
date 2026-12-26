@@ -365,6 +365,7 @@ if (process.env.SHOTS) {
   const last = start.at(-1)
   await page.getByTestId('all-notes').getByRole('button', { name: `Options : ${last}` }).click()
   await click('✋ Déplacer')
+  // La suite vérifie aussi la corbeille et les dossiers.
   const cards = page.getByTestId('movable'), order = () => cards.locator('b').allTextContents()
   assert.deepEqual(await order(), start)
   // Le stylet prend la dernière carte et la lâche sur la première.
@@ -383,6 +384,33 @@ if (process.env.SHOTS) {
   await click('🗑 Supprimer'); await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click()
   await page.waitForTimeout(300)
   assert.ok(!(await names()).includes('À jeter'), 'supprimé')
+  await page.setViewportSize({ width: 1280, height: 800 }); await click('Reprendre'); await click('Mes notes')
+  const side = page.getByRole('navigation', { name: 'Classement des notes' })
+  if (!(await side.count())) await click('Afficher les dossiers')
+  const open = async (name) => { if (!(await side.count())) await click('Afficher les dossiers'); await side.getByRole('button', { name }).first().click() }
+  // Corbeille : la note s'y retrouve, se restaure, puis s'efface définitivement.
+  await open(/Corbeille/)
+  await click('Restaurer À jeter')
+  await open(/Toutes les notes/); assert.ok((await names()).includes('À jeter'), 'restaurée')
+  await page.getByTestId('all-notes').getByRole('button', { name: 'Options : À jeter' }).click()
+  await click('🗑 Supprimer'); await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click()
+  await open(/Corbeille/); await click('Vider la corbeille')
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click()
+  await page.getByText('La corbeille est vide.').waitFor()
+  // Dossiers : créé, rempli, compté, puis supprimé sans perdre la note.
+  if (!(await side.count())) await click('Afficher les dossiers'); await click('Gérer les dossiers'); await side.getByRole('button', { name: /Nouveau dossier/ }).click()
+  await page.getByRole('dialog').getByRole('textbox').fill('Session hiver 2027'); await click('OK')
+  await click('Terminer la gestion')
+  await open(/Toutes les notes/)
+  await page.getByTestId('all-notes').getByRole('button', { name: `Options : ${last}` }).click()
+  await page.getByLabel('Ranger dans un dossier').selectOption({ label: 'Session hiver 2027' }); await click('Terminé')
+  await open(/Session hiver 2027/)
+  assert.deepEqual(await names(), [last], 'contenu du dossier')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/dossiers.png` })
+  if (!(await side.count())) await click('Afficher les dossiers')
+  await click('Gérer les dossiers'); await click('Supprimer le dossier Session hiver 2027')
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click()
+  assert.ok((await names()).includes(last), 'note conservée')
   await click('Reprendre')
 }
 
