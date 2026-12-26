@@ -47,6 +47,22 @@ type Dialog =
   | { kind: 'pdftext'; text: string; title?: string }
   | null
 
+/** Si l'ouverture traîne, on dit quoi faire plutôt que d'attendre sans fin. */
+function Loading() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 6000); return () => clearTimeout(t) }, [])
+  return (
+    <div className="loading">
+      <p>Chargement…</p>
+      {slow && <>
+        <p><b>C’est plus long que prévu. Vos notes ne sont pas effacées.</b></p>
+        <p>Fermez toutes les fenêtres et tous les onglets de Civil Notes AI (bouton « Récents » de la tablette), puis rouvrez l’application. N’effacez pas les données du site.</p>
+        <button onClick={() => location.reload()}>Réessayer</button>
+      </>}
+    </div>
+  )
+}
+
 function firstLibrary(): Library {
   const id = uid(), page = newPage(id)
   return { folders: [], pages: [page], notebooks: [{ id, name: 'Mon premier cahier', folderId: null, favorite: false, pageIds: [page.id], updatedAt: Date.now() }] }
@@ -181,7 +197,7 @@ export default function App() {
     return () => clearTimeout(t)
   }, [notice])
 
-  if (!lib || !page || !notebook) return <p className="loading">Chargement…</p>
+  if (!lib || !page || !notebook) return <Loading />
 
   const index = notebook.pageIds.indexOf(page.id)
   const togglePanel = (name: 'file' | 'books') => { setSide(!(side && tab === name)); setTab(name) }

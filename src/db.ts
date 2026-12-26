@@ -32,49 +32,48 @@ export async function getAsset(id: string): Promise<Asset | undefined> {
   })
 }
 
-/** Historique de la calculatrice scientifique. */
-export async function putHistory<T extends { id: string }>(entry: T): Promise<void> {
-  const db = ready ?? (await open())
-  await new Promise<void>((resolve, reject) => {
-    const t = db.transaction('history', 'readwrite')
-    t.objectStore('history').put(entry)
-    t.oncomplete = () => resolve()
-    t.onerror = t.onabort = () => reject(t.error)
-  })
-}
+/**
+ * Historique de la calculatrice scientifique, dans sa propre base : ajouter une fonction
+ * ne doit jamais changer la base des notes (une autre fenêtre ouverte bloquerait le démarrage).
+ */
+let historyDb: Promise<IDBDatabase> | undefined
+const openHistory = () => (historyDb ??= new Promise<IDBDatabase>((resolve, reject) => {
+  const r = indexedDB.open('civil-notes-sci', 1)
+  r.onupgradeneeded = () => { r.result.createObjectStore('history', { keyPath: 'id' }) }
+  r.onsuccess = () => resolve(r.result)
+  r.onerror = () => { historyDb = undefined; reject(r.error) }
+}))
 
-export async function deleteHistory(id: string): Promise<void> {
-  const db = ready ?? (await open())
-  await new Promise<void>((resolve, reject) => {
-    const t = db.transaction('history', 'readwrite')
-    t.objectStore('history').delete(id)
-    t.oncomplete = () => resolve()
-    t.onerror = t.onabort = () => reject(t.error)
-  })
-}
-
-export async function allHistory<T>(): Promise<T[]> {
-  const db = ready ?? (await open())
+async function history<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest): Promise<T> {
+  const db = await openHistory()
   return new Promise((resolve, reject) => {
-    const r = db.transaction('history').objectStore('history').getAll()
-    r.onsuccess = () => resolve(r.result)
-    r.onerror = () => reject(r.error)
+    const t = db.transaction('history', mode), r = run(t.objectStore('history'))
+    t.oncomplete = () => resolve(r.result as T)
+    t.onerror = t.onabort = () => reject(t.error)
   })
 }
+export const putHistory = <T extends { id: string }>(entry: T) => history<void>('readwrite', (s) => s.put(entry))
+export const deleteHistory = (id: string) => history<void>('readwrite', (s) => s.delete(id))
+export const allHistory = <T,>() => history<T[]>('readonly', (s) => s.getAll())
 
-function open() {
-  return (dbp ??= new Promise<IDBDatabase>((resolve, reject) => {
-    // Les versions 2 (« assets ») et 3 (« history ») ajoutent sans toucher aux données existantes.
-    const r = indexedDB.open('civil-notes-ai', 3)
-    r.onupgradeneeded = () => [...STORES, 'assets', 'history'].forEach((s) => {
+const NEEDED = [...STORES, 'assets']
+
+/** Ouvre la base des notes dans sa version actuelle ; ne la met à niveau que s'il manque une table. */
+function open(version?: number): Promise<IDBDatabase> {
+  if (version === undefined && dbp) return dbp
+  return (dbp = new Promise<IDBDatabase>((resolve, reject) => {
+    const r = indexedDB.open('civil-notes-ai', version)
+    r.onupgradeneeded = () => NEEDED.forEach((s) => {
       if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' })
     })
     r.onblocked = () => alertBlocked()
     r.onsuccess = () => {
-      r.result.onversionchange = () => { r.result.close(); ready = undefined; dbp = undefined }
-      resolve((ready = r.result))
+      const db = r.result
+      if (NEEDED.some((s) => !db.objectStoreNames.contains(s))) { db.close(); resolve(open(db.version + 1)); return }
+      db.onversionchange = () => { db.close(); ready = undefined; dbp = undefined }
+      resolve((ready = db))
     }
-    r.onerror = () => reject(r.error)
+    r.onerror = () => { dbp = undefined; reject(r.error) }
   }))
 }
 
