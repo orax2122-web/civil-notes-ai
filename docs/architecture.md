@@ -118,3 +118,7 @@ Appui long (ou clic droit) sur un outil de tracé ou la gomme : trait de 0,5 à 
 ## 0.13 : enregistrement clarifié
 
 Enregistrement automatique annoncé ; 💾 / Ctrl+S ouvre « Enregistrer sous » avec un choix expliqué par format ; « sauvegarde » devient « copie de secours ».
+
+## 0.15 : écran « Mes notes »
+
+Affiché à l'ouverture (désactivable dans Affichage) : 4 notes récentes, puis toutes les notes, avec vignettes, recherche et tri. 📚 y revient.

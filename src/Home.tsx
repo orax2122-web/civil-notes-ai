@@ -1,0 +1,90 @@
+import { useEffect, useState } from 'react'
+import { renderPage } from './export'
+import { fold, search, type Library, type Notebook, type Page } from './model'
+
+// Les vignettes sont préparées une par une et gardées tant que la page ne change pas.
+const thumbs = new Map<string, string>()
+let queue: Promise<unknown> = Promise.resolve()
+
+function Thumb({ page }: { page: Page }) {
+  const key = `${page.id}:${page.updatedAt}`
+  const [url, setUrl] = useState(() => thumbs.get(key))
+  useEffect(() => {
+    setUrl(thumbs.get(key))
+    if (page.sheet || thumbs.has(key)) return
+    let gone = false
+    queue = queue.then(async () => {
+      if (gone) return
+      try { thumbs.set(key, (await renderPage(page, 0.3)).toDataURL('image/jpeg', 0.8)); if (!gone) setUrl(thumbs.get(key)) }
+      catch { /* vignette indisponible : la carte reste utilisable */ }
+    })
+    return () => { gone = true }
+  }, [key])
+  return <span className="thumb">{page.sheet ? <span aria-hidden="true">📊</span> : url && <img src={url} alt="" />}</span>
+}
+
+/** « Aujourd'hui 14:05 », « Hier », sinon la date. */
+export function when(t: number, now = Date.now()) {
+  const d = new Date(t), day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const diff = Math.round((day(new Date(now)) - day(d)) / 86_400_000)
+  return diff <= 0 ? `Aujourd’hui ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : diff === 1 ? 'Hier' : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/** Chaque cahier avec sa dernière page modifiée, du plus récent au plus ancien. */
+export function notes(lib: Library) {
+  return lib.notebooks.flatMap((notebook) => {
+    const pages = lib.pages.filter((p) => p.notebookId === notebook.id)
+    if (!pages.length) return []
+    const last = pages.reduce((a, b) => (b.updatedAt > a.updatedAt ? b : a))
+    // La vignette sert de couverture : première page qui contient quelque chose.
+    const ordered = notebook.pageIds.flatMap((id) => pages.find((p) => p.id === id) ?? [])
+    const cover = ordered.find((p) => p.elements.length || p.pdf || p.bg || p.sheet) ?? last
+    return [{ notebook, page: last, cover, count: pages.length, at: Math.max(last.updatedAt, notebook.updatedAt) }]
+  }).sort((a, b) => b.at - a.at)
+}
+
+interface Props { library: Library; onOpen(pageId: string): void; onNew(): void; onImport(): void; onFavorite(n: Notebook): void; onClose(): void }
+
+export function Home({ library, onOpen, onNew, onImport, onFavorite, onClose }: Props) {
+  const [query, setQuery] = useState('')
+  const [byName, setByName] = useState(false)
+  const all = notes(library)
+  const word = fold(query.trim())
+  const found = new Set(search(library, query).map((r) => r.notebook.id))
+  const listed = (word ? all.filter((n) => found.has(n.notebook.id)) : all).slice()
+  if (byName) listed.sort((a, b) => a.notebook.name.localeCompare(b.notebook.name, 'fr'))
+
+  const card = (n: (typeof all)[number]) => (
+    <div className="note-card" key={n.notebook.id}>
+      <button className="open" onClick={() => onOpen(n.page.id)}>
+        <Thumb page={n.cover} />
+        <b>{n.notebook.name}</b>
+        <small>{when(n.at)} · {n.count} page{n.count > 1 ? 's' : ''}</small>
+      </button>
+      <button className="star" aria-label={`Favori : ${n.notebook.name}`} aria-pressed={n.notebook.favorite} onClick={() => onFavorite(n.notebook)}>{n.notebook.favorite ? '★' : '☆'}</button>
+    </div>
+  )
+
+  return (
+    <div className="home" data-testid="home">
+      <div className="home-head">
+        <h1>Mes notes</h1>
+        <input type="search" aria-label="Chercher dans mes notes" placeholder="Chercher dans mes notes" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <button onClick={onImport}>📥 Importer</button>
+        <button className="primary" onClick={onNew}>＋ Nouvelle note</button>
+        <button onClick={onClose}>Reprendre</button>
+      </div>
+      {!word && (
+        <>
+          <h2>Récentes</h2>
+          <div className="recent" data-testid="recent">{all.slice(0, 4).map(card)}</div>
+        </>
+      )}
+      <div className="home-title">
+        <h2>{word ? `${listed.length} résultat(s)` : `Toutes mes notes (${all.length})`}</h2>
+        <button onClick={() => setByName(!byName)}>Trier : {byName ? 'nom' : 'date'}</button>
+      </div>
+      <div className="grid" data-testid="all-notes">{listed.map(card)}</div>
+    </div>
+  )
+}

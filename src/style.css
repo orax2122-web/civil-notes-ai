@@ -159,3 +159,19 @@ mark { background:#fde047; color:#111827; }
 .dialog .choices label { justify-content:flex-start; align-items:center; min-height:44px; }
 .dialog .choices input { width:22px; height:22px; min-height:0; flex:none; margin:0; }
 .dialog .choices small { display:block; color:var(--muted); font-size:12px; }
+
+/* Écran « Mes notes ». */
+.home { position:fixed; inset:0; z-index:8; overflow-y:auto; padding:0 16px 24px; background:var(--bg); }
+.home-head { position:sticky; top:0; z-index:1; display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:12px 0; background:var(--bg); }
+.home h1 { font-size:24px; margin:0 8px 0 0; }
+.home-head input { flex:1; min-width:180px; }
+.home h2 { font-size:15px; color:var(--muted); margin:12px 0 8px; }
+.home-title { display:flex; align-items:center; justify-content:space-between; }
+.recent, .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:14px; }
+.note-card { position:relative; }
+.note-card .open { width:100%; display:flex; flex-direction:column; align-items:stretch; gap:4px; padding:8px; text-align:left; background:var(--panel); border-radius:14px; }
+.note-card b { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.note-card small { color:var(--muted); font-size:12px; }
+.thumb { display:grid; place-items:center; height:200px; overflow:hidden; border:1px solid var(--line); border-radius:8px; background:#fff; font-size:48px; }
+.thumb img { width:100%; height:100%; object-fit:cover; object-position:top; }
+.note-card .star { position:absolute; top:12px; right:12px; min-width:36px; min-height:36px; padding:0; background:var(--panel); }

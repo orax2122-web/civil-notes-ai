@@ -53,7 +53,7 @@ const html = readFileSync(new URL('../dist/index.html', import.meta.url))
 const server = createServer((_, res) => res.setHeader('content-type', 'text/html; charset=utf-8').end(html)).listen(0)
 const browser = await chromium.launch()
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true })).newPage()
-await page.addInitScript(() => delete window.showSaveFilePicker)
+await page.addInitScript(() => { delete window.showSaveFilePicker; if (localStorage.getItem('cn:home') === null) localStorage.setItem('cn:home', 'false') })
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 await page.goto(`http://localhost:${server.address().port}`)

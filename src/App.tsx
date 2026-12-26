@@ -9,6 +9,7 @@ import { makeBackup, restoreAssets } from './backup'
 import { ImageEditor } from './ImageEditor'
 import { Calculator } from './Calculator'
 import { SearchWindow } from './SearchWindow'
+import { Home } from './Home'
 import { backupAge, canShare, lastBackup, markBackup, needsBackup, shareFile } from './safety'
 import { ToolDialog, type Result, type ToolKind } from './eng/Tools'
 import { SheetView, decodeText, isCsv } from './SheetView'
@@ -65,6 +66,8 @@ export default function App() {
   const [side, setSide] = useState(() => innerWidth > 900)
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
+  const [homeAtStart, setHomeAtStart] = useState<boolean>(() => pref('home', true))
+  const [home, setHome] = useState<boolean>(() => pref('home', true))
   const [keyword, setKeyword] = useState('')
   const [dialog, setDialog] = useState<Dialog>(null)
   const [selected, setSelected] = useState(0)
@@ -123,6 +126,7 @@ export default function App() {
   }, [])
 
   useEffect(() => { setPref('settings', settings) }, [settings])
+  useEffect(() => { setPref('home', homeAtStart) }, [homeAtStart])
   useEffect(() => { setPref('dark', dark); document.documentElement.dataset.theme = dark ? 'dark' : 'light' }, [dark])
   useEffect(() => { if (pageId) setPref('page', pageId) }, [pageId])
 
@@ -222,11 +226,12 @@ export default function App() {
     ask(parentId ? 'Nouveau sous-dossier' : 'Nouveau dossier', '', (name) =>
       mutate((l) => ({ ...l, folders: [...l.folders, { id: uid(), name, parentId, updatedAt: Date.now() }] })))
   }
-  function addNotebook(folderId: string | null) {
+  function addNotebook(folderId: string | null, then?: () => void) {
     ask('Nouveau cahier', '', (name) => {
       const id = uid(), p = newPage(id, page!.paper)
       mutate((l) => ({ ...l, pages: [...l.pages, p], notebooks: [...l.notebooks, { id, name, folderId, favorite: false, pageIds: [p.id], updatedAt: Date.now() }] }))
       open(p.id)
+      then?.()
     })
   }
   function deleteNotebook(n: Notebook) {
@@ -524,6 +529,7 @@ export default function App() {
     <div className="app">
       <header>
         <button aria-label="Menu" title="Cahiers" aria-expanded={side && tab === 'books'} onClick={() => togglePanel('books')}>☰</button>
+        <button aria-label="Mes notes" title="Mes notes" onClick={() => setHome(true)}>📚</button>
         <strong className="brand">Civil Notes AI</strong>
         <input className="title" aria-label="Titre de la page" placeholder={`${notebook.name} · page ${index + 1}`} value={page.title} onChange={(e) => patchPage(page.id, { title: e.target.value })} />
         <span className={'status ' + status} role="status">{status === 'ok' ? '✓ Enregistré' : status === 'saving' ? 'Enregistrement…' : '⚠ Non enregistré'}</span>
@@ -619,6 +625,7 @@ export default function App() {
             </>}
             {group('Page', command('▦', 'Modèle de page', () => (page.pdf || page.bg || page.sheet ? setNotice('Le format d’une page importée ne se change pas.') : setDialog({ kind: 'paper' }))))}
             {group('Thème', command(dark ? '☀️' : '🌙', dark ? 'Mode clair' : 'Mode sombre', () => setDark(!dark)))}
+            {group('Démarrage', <button aria-pressed={homeAtStart} onClick={() => setHomeAtStart(!homeAtStart)}>Ouvrir sur « Mes notes »</button>)}
             {group('Aide', command('🩺', 'Diagnostic S Pen', () => setDiag(!diag)))}
           </>
         )}
@@ -634,6 +641,14 @@ export default function App() {
               : slider('Épaisseur du trait', settings.size, 0.5, 16, 0.5, (size) => set({ size }), Math.min(26, settings.size * 1.6), settings.color)}
           </div>
         </>
+      )}
+
+      {home && (
+        <Home library={lib} onClose={() => setHome(false)}
+          onOpen={(id) => { open(id); setHome(false) }}
+          onNew={() => addNotebook(null, () => setHome(false))}
+          onImport={() => { setHome(false); officeInput.current!.click() }}
+          onFavorite={(n) => patchNotebook(n.id, { favorite: !n.favorite })} />
       )}
 
       <div className="body">
