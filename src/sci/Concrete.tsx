@@ -10,7 +10,7 @@ const savedNorm = () => {
 }
 export const concreteDraft: { data: ConcreteData | null } = { data: null }
 
-interface Props { level: Level; setLevel(l: Level): void; onInsert?(t: string): void; onSaved(data: ConcreteData, lines: string[], summary: string): void }
+interface Props { level: Level; setLevel(l: Level): void; onInsert?(t: string, drawing?: Blob): void; onSaved(data: ConcreteData, lines: string[], summary: string): void }
 
 export function Concrete({ level, setLevel, onInsert, onSaved }: Props) {
   const [data, setData] = useState<ConcreteData | null>(() => concreteDraft.data ?? (savedNorm() ? { norm: savedNorm()!, op: 'design', values: {}, factors: {} } : null))

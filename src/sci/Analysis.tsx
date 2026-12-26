@@ -15,7 +15,7 @@ export const analysisDraft: Record<Group, AnalysisData> = {
   trigonometry: { op: 'value', values: defaults('value') },
 }
 
-interface Props { group: Group; level: Level; setLevel(l: Level): void; onInsert?(t: string): void; onSaved(data: AnalysisData, lines: string[], summary: string): void }
+interface Props { group: Group; level: Level; setLevel(l: Level): void; onInsert?(t: string, drawing?: Blob): void; onSaved(data: AnalysisData, lines: string[], summary: string): void }
 
 export function Analysis({ group, level, setLevel, onInsert, onSaved }: Props) {
   const [state, setState] = useState(analysisDraft[group])

@@ -10,6 +10,7 @@ import { ImageEditor } from './ImageEditor'
 import { Calculator } from './Calculator'
 import { SearchWindow } from './SearchWindow'
 import { Home } from './Home'
+import { bounds } from './geometry'
 import { SciModule } from './sci/SciModule'
 import { backupAge, canShare, lastBackup, markBackup, needsBackup, shareFile } from './safety'
 import { ToolDialog, type Result, type ToolKind } from './eng/Tools'
@@ -237,7 +238,7 @@ export default function App() {
         onClick={() => { if (press.current.long) { press.current.long = false; return } setSizing(null); set({ tool: id }) }}>{icon}</button>
     )
   })
-  const open = (id: string) => { setPageId(id); setHome(false); setSci(false); setQuery(''); if (innerWidth <= 900) setSide(false) }
+  const open = (id: string) => { setPageId(id); setHome(false); setQuery(''); if (innerWidth <= 900) setSide(false) }
   const ask = (title: string, value: string, ok: (v: string) => void) => setDialog({ kind: 'name', title, value, ok })
 
   function addFolder(parentId: string | null) {
@@ -379,15 +380,60 @@ export default function App() {
   }
 
   /** Place le résultat d'un outil sous le contenu existant, ou sur une nouvelle page. */
-  /** Texte placé sous les précédents résultats, comme un brouillon. */
-  function insertText(text: string) {
-    const lines = page!.elements.reduce((n, e) => (e.type === 'text' && e.x === 60 ? n + e.text.split('\n').length : n), 0)
-    changeElements([...page!.elements, { id: uid(), type: 'text', color: '#111827', size: 20, x: 60, y: 60 + lines * 32, text }])
-    setNotice('Résultat inséré. Déplacez-le avec l’outil Sélection.')
+  /**
+   * Écrit un résultat ou une démonstration sous ce qui est déjà sur la feuille, sans recouvrir l'écriture.
+   * Ce qui ne tient pas continue sur de nouvelles pages ; un schéma éventuel est ajouté à la suite.
+   */
+  async function insertText(text: string, drawing?: Blob) {
+    const current = libRef.current.pages.find((x) => x.id === page!.id)!
+    const W = current.paper.width * MM, H = current.paper.height * MM
+    const size = text.split('\n').length > 8 ? 14 : 18, line = size * 1.3
+    const chars = Math.max(20, Math.floor((W - 80) / (size * 0.56)))
+    const wrap = new RegExp(`(.{1,${chars}})(\\s+|$)|(.{${chars}})`, 'g')
+    const lines = text.replace(/\t/g, '   ').split('\n').flatMap((l) => (l.length <= chars ? [l] : l.match(wrap)!.map((p) => p.trimEnd())))
+    const note = (chunk: string[], y: number): Element => ({ id: uid(), type: 'text', color: '#111827', size, x: 40, y, text: chunk.join('\n') })
+
+    const used = current.elements.length ? bounds(current.elements) : null
+    let y = used ? used.y + used.h + 20 : 40
+    let fit = Math.max(0, Math.floor((H - y - 30) / line))
+    if (fit < Math.min(3, lines.length)) fit = 0
+    const here: Element[] = fit ? [note(lines.slice(0, fit), y)] : []
+    y += Math.min(fit, lines.length) * line + 12
+    let rest = lines.slice(fit)
+    const paper = current.pdf || current.bg ? { ...DEFAULT_PAPER, template: 'blank' as const } : current.paper
+    const added: Page[] = []
+    const perPage = Math.max(1, Math.floor((current.paper.height * MM - 70) / line))
+    while (rest.length) {
+      const chunk = rest.slice(0, perPage)
+      rest = rest.slice(perPage)
+      added.push({ ...newPage(notebook!.id, paper), elements: [note(chunk, 40)] })
+      y = 40 + chunk.length * line + 12
+    }
+
+    if (drawing) {
+      const bitmap = await createImageBitmap(drawing)
+      const k = Math.min(1, (W - 80) / bitmap.width, (H - 80) / bitmap.height)
+      const w = bitmap.width * k, h = bitmap.height * k
+      const asset = await addAsset('schema.png', 'image/png', await drawing.arrayBuffer())
+      const image: Element = { id: uid(), type: 'image', color: '', size: 0, asset: asset.id, x: (W - w) / 2, y, w, h, rotate: 0, crop: { l: 0, t: 0, r: 0, b: 0 }, brightness: 1 }
+      if (y + h > H - 20) added.push({ ...newPage(notebook!.id, paper), elements: [{ ...image, y: 40 }] })
+      else if (added.length) added[added.length - 1].elements.push(image)
+      else here.push(image)
+    }
+
+    if (here.length) changeElements([...current.elements, ...here], current.id)
+    if (added.length) {
+      const at = notebook!.pageIds.indexOf(current.id) + 1
+      mutate((l) => ({
+        ...l, pages: [...l.pages, ...added],
+        notebooks: l.notebooks.map((n) => (n.id === current.notebookId ? { ...n, pageIds: [...n.pageIds.slice(0, at), ...added.map((p) => p.id), ...n.pageIds.slice(at)], updatedAt: Date.now() } : n)),
+      }))
+      if (!here.length) setPageId(added[0].id)
+    }
+    setNotice(!added.length ? 'Inséré sur la feuille.' : here.length ? `Inséré : la suite est sur ${added.length > 1 ? 'les pages suivantes' : 'la page suivante'}.` : 'Plus de place sur la feuille : inséré sur une nouvelle page.')
   }
 
   async function insertResult(r: Result, onNewPage: boolean) {
-    setSci(false)
     let target = libRef.current.pages.find((x) => x.id === page!.id)!
     const blank = onNewPage || !!target.sheet
     if (blank) target = newPage(notebook!.id, { ...DEFAULT_PAPER, template: 'blank' })
@@ -584,7 +630,7 @@ export default function App() {
           <button key={id} aria-pressed={ribbon === id} onClick={() => setRibbon(id)}>{label}</button>
         ))}
       </div>
-      <nav className="ribbon" aria-label="Ruban" onClick={(e) => { const b = (e.target as HTMLElement).closest('button'); if (b && !b.closest('[data-stay]')) { setHome(false); setSci(false) } }}>
+      <nav className="ribbon" aria-label="Ruban" onClick={(e) => { const b = (e.target as HTMLElement).closest('button'); if (b && !b.closest('[data-stay]')) setHome(false) }}>
         {ribbon === 'home' && (page.sheet ? <p>Feuille de calcul : modifiez les cellules dans le tableau ci-dessous.</p> : (
           <>
             {group('Annulation', <>
@@ -619,7 +665,7 @@ export default function App() {
         {ribbon === 'tools' && (
           <>
             {group('Calcul', <>
-              <span data-stay className="contents">{command('🔬', 'Calculatrice scientifique', () => { setHome(false); setSci(true) })}</span>
+              <span data-stay className="contents">{command('🔬', 'Calculatrice scientifique', () => { setHome(false); setDiag(false); setSci(true) })}</span>
               {command('📏', 'Conversion', () => setTool('units'))}
               {command('🟰', 'Équations', () => setTool('equation'))}
               {command('🔢', 'Matrices', () => setTool('matrix'))}
@@ -743,10 +789,6 @@ export default function App() {
             )}
           </aside>
         )}
-        {sci && (
-          <SciModule onClose={() => setSci(false)} onTool={setTool} onCalculator={() => { setSci(false); setCalc(true) }}
-            onInsert={page.sheet ? undefined : (text) => { insertText(text); setSci(false) }} />
-        )}
         <main>
           {page.sheet ? (
             <SheetView key={page.id} sheet={page.sheet} onChange={(sheet) => patchPage(page.id, { sheet })} onNotice={setNotice} />
@@ -761,6 +803,10 @@ export default function App() {
               setNotice(erasing ? 'Stylo' : 'Gomme')
             }}
             onPen={() => { setSettings((s) => ({ ...s, finger: false })); setNotice('S Pen détecté : le doigt déplace maintenant la page.') }} />
+          )}
+          {sci && !home && (
+            <SciModule onClose={() => setSci(false)} onTool={setTool} onCalculator={() => { setSci(false); setCalc(true) }}
+              onInsert={page.sheet ? undefined : insertText} />
           )}
           {calc && <Calculator onClose={() => setCalc(false)} onInsert={page.sheet ? undefined : insertText} />}
           {tool && <ToolDialog kind={tool} onInsert={insertResult} onClose={() => setTool(null)} />}

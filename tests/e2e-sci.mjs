@@ -42,7 +42,15 @@ await result.getByText('Méthode : Cramer').waitFor()
 
 // Insertion dans la page, puis retour au module.
 await click('Insérer dans la page')
-await page.getByTestId('sci').waitFor({ state: 'detached' })
+// La fenêtre reste posée sur la feuille, qui reste visible à côté.
+await page.getByText('Inséré sur la feuille.').waitFor()
+const panel = await page.getByTestId('sci').boundingBox(), sheet = await page.getByTestId('canvas').boundingBox()
+assert.ok(panel.width < sheet.width - 300, 'la feuille reste visible')
+await click('Insérer la démonstration')
+await page.getByText(/^Inséré : la suite|^Inséré sur|^Plus de place/).waitFor()
+if (out) await page.screenshot({ path: `${out}/sci-sheet.png` })
+await click('Réduire'); assert.equal(await result.isVisible(), false); await click('Rouvrir'); await result.waitFor()
+await click('Agrandir'); await click('Revenir à la fenêtre')
 await open()
 
 // Non linéaire : moteur Python.
@@ -198,7 +206,7 @@ await calc('trigexpand', { Expression: 'sin(2x)' }, /2·sin\(x\)·cos\(x\)/)
 
 // Béton armé : l'utilisateur choisit la norme.
 await page.getByRole('tab', { name: /Béton armé/ }).click()
-assert.match(await page.locator('.sci-module').innerText(), /Choisis la norme[\s\S]*Eurocodes[\s\S]*BAEL[\s\S]*Version 0\.23/)
+assert.match(await page.locator('.sci-module').innerText(), /Choisis la norme[\s\S]*Eurocodes[\s\S]*BAEL[\s\S]*Version 0\.24/)
 assert.equal(await page.getByRole('button', { name: 'Calculer', exact: true }).count(), 0)
 for (const [norm, expected] of [['ec', /As à prévoir = 991 mm²/], ['csa', /As à prévoir = 1 298 mm²/], ['aci', /As à prévoir = 1 128 mm²/], ['bael', /As à prévoir/]]) {
   if (norm === 'ec') await click('Eurocodes')
@@ -230,6 +238,10 @@ await page.getByRole('tab', { name: 'Portiques', exact: true }).click()
 await click('Remplir avec un exemple'); await click('Calculer'); await click('Démonstration complète')
 assert.match(await result.innerText(), /M maximal[\s\S]*Équilibre global[\s\S]*✓/)
 await click('Diagramme V'); await click('Diagramme M')
+await click('Résultat')
+await click('Insérer la démonstration')
+await page.getByText(/^Inséré : la suite|^Inséré sur|^Plus de place/).waitFor()
+if (out) await page.screenshot({ path: `${out}/sci-frame-sheet.png` })
 if (out) await page.screenshot({ path: `${out}/sci-frame.png`, fullPage: true })
 const [download] = await Promise.all([page.waitForEvent('download'), click('Exporter en PDF')])
 const pdfPath = `${out ?? '/tmp'}/demonstration.pdf`

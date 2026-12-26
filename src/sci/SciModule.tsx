@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef, type PointerEvent } from 'react'
 import { allHistory, deleteHistory, putHistory } from '../db'
 import { uid } from '../model'
 import type { ToolKind } from '../eng/Tools'
@@ -31,8 +31,11 @@ interface Props {
   onClose(): void
   onTool(kind: ToolKind): void
   onCalculator(): void
-  onInsert?(text: string): void
+  onInsert?(text: string, drawing?: Blob): void
 }
+
+/** Place et taille de la fenêtre, gardées d'une ouverture à l'autre. */
+const windowState = { size: '' as '' | 'mini' | 'full', left: false, pos: null as { x: number; y: number } | null }
 
 export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
   const [state, setState] = useState(draft)
@@ -45,6 +48,23 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
   const [busy, setBusy] = useState('')
   const [entries, setEntries] = useState<Entry[]>([])
   const [focus, setFocus] = useState(0)
+  const [win, setWin] = useState(windowState)
+  const place = (patch: Partial<typeof windowState>) => { Object.assign(windowState, patch); setWin({ ...windowState }) }
+  const grip = useRef<{ dx: number; dy: number } | null>(null)
+  // La fenêtre se déplace en tirant son titre.
+  function startDrag(e: PointerEvent<HTMLDivElement>) {
+    if ((e.target as HTMLElement).closest('button') || win.size === 'full') return
+    const box = e.currentTarget.parentElement!
+    grip.current = { dx: e.clientX - box.offsetLeft, dy: e.clientY - box.offsetTop }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  function drag(e: PointerEvent<HTMLDivElement>) {
+    if (!grip.current) return
+    const box = e.currentTarget.parentElement!, area = box.parentElement!
+    const clamp = (v: number, max: number) => Math.max(0, Math.min(v, Math.max(0, max)))
+    place({ pos: { x: clamp(e.clientX - grip.current.dx, area.clientWidth - box.offsetWidth), y: clamp(e.clientY - grip.current.dy, area.clientHeight - 56) } })
+  }
+  const endDrag = () => { grip.current = null }
 
   const refresh = () => allHistory<Entry>().then((list) => setEntries(list.sort((a, b) => b.at - a.at)), () => {})
   useEffect(() => { refresh() }, [])
@@ -103,9 +123,12 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
 
 
   return (
-    <div className="sci-module" data-testid="sci">
-      <div className="sci-head">
+    <div className={`sci-module ${win.size} ${win.left ? 'left' : ''}`} data-testid="sci" style={win.pos && win.size !== 'full' ? { left: win.pos.x, top: win.pos.y, right: 'auto', bottom: 'auto' } : undefined}>
+      <div className="sci-head" onPointerDown={startDrag} onPointerMove={drag} onPointerUp={endDrag} onPointerCancel={endDrag}>
         <h1>Calculatrice scientifique</h1>
+        <button aria-label="Changer de côté" title="Changer de côté" onClick={() => place({ left: !win.left, pos: null })}>⇆</button>
+        <button aria-label={win.size === 'mini' ? 'Rouvrir' : 'Réduire'} title="Réduire" onClick={() => place({ size: win.size === 'mini' ? '' : 'mini' })}>{win.size === 'mini' ? '▴' : '▁'}</button>
+        <button aria-label={win.size === 'full' ? 'Revenir à la fenêtre' : 'Agrandir'} title="Agrandir" onClick={() => place({ size: win.size === 'full' ? '' : 'full' })}>{win.size === 'full' ? '❐' : '⤢'}</button>
         <button onClick={onClose}>Fermer</button>
       </div>
       <div className="sci-tabs" role="tablist">

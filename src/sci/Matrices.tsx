@@ -12,7 +12,7 @@ export type MatrixData = Pick<typeof matrixDraft, 'op' | 'a' | 'b' | 'aRows' | '
 interface Eigen { pairs: { exact: string; approx: string; multiplicity: number; vectors: string[][] }[]; steps: Step[]; note: string; checks: string[] }
 interface Qr { Q: string[][]; R: string[][]; steps: Step[]; checks: string[] }
 
-interface Props { level: Level; setLevel(l: Level): void; onInsert?(t: string): void; onSaved(data: MatrixData, lines: string[], summary: string): void }
+interface Props { level: Level; setLevel(l: Level): void; onInsert?(t: string, drawing?: Blob): void; onSaved(data: MatrixData, lines: string[], summary: string): void }
 
 export function Matrices({ level, setLevel, onInsert, onSaved }: Props) {
   const [state, setState] = useState(matrixDraft)

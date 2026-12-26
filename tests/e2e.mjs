@@ -245,7 +245,7 @@ if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/beam.
 await click('Nouvelle page')
 await page.waitForTimeout(800)
 if (process.env.SHOTS) {
-  await click('Menu'); await page.getByRole('button', { name: 'Fermer' }).click(); await click("Ajuster à l'écran").catch(() => {})
+  await click('Menu'); await click("Ajuster à l'écran").catch(() => {})
   await page.setViewportSize({ width: 800, height: 1400 }); await page.waitForTimeout(500)
   await page.screenshot({ path: `${process.env.SHOTS}/beam-page.png` })
   await page.setViewportSize({ width: 1280, height: 800 })

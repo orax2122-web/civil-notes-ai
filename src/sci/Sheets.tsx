@@ -45,7 +45,7 @@ function Diagrams({ data }: { data: FrameData }) {
   )
 }
 
-interface Props { group: SheetGroup; level: Level; setLevel(l: Level): void; onInsert?(t: string): void; onSaved(data: SheetData, lines: string[], summary: string): void }
+interface Props { group: SheetGroup; level: Level; setLevel(l: Level): void; onInsert?(t: string, drawing?: Blob): void; onSaved(data: SheetData, lines: string[], summary: string): void }
 
 export function Sheets({ group, level, setLevel, onInsert, onSaved }: Props) {
   const [data, setData] = useState<SheetData>(() => sheetDrafts[group] ?? { id: first(group), values: {} })

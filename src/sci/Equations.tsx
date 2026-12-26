@@ -6,7 +6,7 @@ import { Actions, Keys, Levels, Steps, type Level } from './ui'
 const KEYS = ['x', '=', '+', '−', '×', '/', '(', ')', '^', '²', '√', 'sin(', 'cos(', 'tan(', 'ln(', 'log(', 'exp(', 'abs(', 'e', 'i', 'π', ',']
 export const equationDraft = { equation: '', domain: 'real' as 'real' | 'complex', low: '−20', high: '20' }
 
-interface Props { level: Level; setLevel(l: Level): void; onInsert?(t: string): void; onSaved(equation: string, summary: string): void }
+interface Props { level: Level; setLevel(l: Level): void; onInsert?(t: string, drawing?: Blob): void; onSaved(equation: string, summary: string): void }
 
 export function Equations({ level, setLevel, onInsert, onSaved }: Props) {
   const [state, setState] = useState(equationDraft)

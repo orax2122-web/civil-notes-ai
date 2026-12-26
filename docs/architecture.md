@@ -156,3 +156,7 @@ Trois onglets sur le même formulaire que l'analyse ; calculs dans `public/moteu
 ## 0.23 : fiches de calcul, portiques, PDF
 
 `sheets.ts` (résistance des matériaux, hydraulique, géotechnique, probabilités), `frame.ts` (rigidité directe), `pdf.ts` (export d'une démonstration, texte rendu en image).
+
+## 0.24 : calculatrice sur la feuille
+
+Fenêtre flottante dans la zone de la page ; insertion du résultat ou de la démonstration (pages ajoutées au besoin, diagramme en image).

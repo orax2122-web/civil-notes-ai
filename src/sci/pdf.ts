@@ -41,5 +41,25 @@ export async function textPdf(text: string): Promise<Blob> {
 
 /** Le texte affiché d'un résultat, sans les boutons. */
 export function resultText(box: HTMLElement) {
-  return [...box.children].filter((e) => !e.matches('.sci-levels, .sci-row, [role="status"], svg, .sci-diagrams')).map((e) => (e as HTMLElement).innerText.trim()).filter(Boolean).join('\n\n')
+  return [...box.children].filter((e) => !e.matches('.sci-levels, .sci-row, [role="status"], svg, .sci-diagrams')).map((e) => (e as HTMLElement).innerText.trim().replace(/\n{2,}/g, "\n")).filter(Boolean).join('\n\n')
+}
+
+/** Le schéma affiché (diagramme d'un portique), en image. */
+export async function drawingOf(box: HTMLElement): Promise<Blob | undefined> {
+  const svg = box.querySelector<SVGSVGElement>('.sci-diagrams svg')
+  if (!svg) return
+  const [, , w, h] = svg.getAttribute('viewBox')!.split(' ').map(Number)
+  const copy = svg.cloneNode(true) as SVGSVGElement
+  copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+  copy.setAttribute('width', String(w)); copy.setAttribute('height', String(h))
+  copy.setAttribute('style', 'color:#111827; font-family:system-ui, sans-serif')
+  const image = new Image()
+  image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy))
+  await image.decode()
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(w); canvas.height = Math.round(h)
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+  return new Promise((ok) => canvas.toBlob((b) => ok(b!), 'image/png'))
 }
