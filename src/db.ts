@@ -32,11 +32,41 @@ export async function getAsset(id: string): Promise<Asset | undefined> {
   })
 }
 
+/** Historique de la calculatrice scientifique. */
+export async function putHistory<T extends { id: string }>(entry: T): Promise<void> {
+  const db = ready ?? (await open())
+  await new Promise<void>((resolve, reject) => {
+    const t = db.transaction('history', 'readwrite')
+    t.objectStore('history').put(entry)
+    t.oncomplete = () => resolve()
+    t.onerror = t.onabort = () => reject(t.error)
+  })
+}
+
+export async function deleteHistory(id: string): Promise<void> {
+  const db = ready ?? (await open())
+  await new Promise<void>((resolve, reject) => {
+    const t = db.transaction('history', 'readwrite')
+    t.objectStore('history').delete(id)
+    t.oncomplete = () => resolve()
+    t.onerror = t.onabort = () => reject(t.error)
+  })
+}
+
+export async function allHistory<T>(): Promise<T[]> {
+  const db = ready ?? (await open())
+  return new Promise((resolve, reject) => {
+    const r = db.transaction('history').objectStore('history').getAll()
+    r.onsuccess = () => resolve(r.result)
+    r.onerror = () => reject(r.error)
+  })
+}
+
 function open() {
   return (dbp ??= new Promise<IDBDatabase>((resolve, reject) => {
-    // Version 2 : ajoute « assets » sans toucher aux données existantes.
-    const r = indexedDB.open('civil-notes-ai', 2)
-    r.onupgradeneeded = () => [...STORES, 'assets'].forEach((s) => {
+    // Les versions 2 (« assets ») et 3 (« history ») ajoutent sans toucher aux données existantes.
+    const r = indexedDB.open('civil-notes-ai', 3)
+    r.onupgradeneeded = () => [...STORES, 'assets', 'history'].forEach((s) => {
       if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' })
     })
     r.onblocked = () => alertBlocked()

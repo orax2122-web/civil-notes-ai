@@ -130,3 +130,7 @@ L'en-tête et le ruban restent visibles au-dessus de l'écran ; une commande du 
 ## 0.17 : essai du moteur Python
 
 Page séparée `essai-moteur/`. `scripts/fetch-engine.mjs` prépare `dist/pyodide` (Pyodide 314.0.8, SymPy, NumPy, SciPy, environ 35 Mo) au moment de la construction ; le service worker le met en réserve au premier usage. Dans un environnement avec relais réseau : `NODE_USE_ENV_PROXY=1 npm run build`.
+
+## 0.18 : module Calculatrice scientifique
+
+`src/sci/` : systèmes de 2 à 5 inconnues. Linéaires résolus en TypeScript avec des fractions exactes (six méthodes, démonstration, vérification) ; non linéaires par Newton-Raphson amorti dans le moteur Python (`public/moteur/`). Historique dans la table `history` (base version 3), inclus dans la copie de secours.

@@ -1,0 +1,234 @@
+import { useEffect, useState } from 'react'
+import { allHistory, deleteHistory, putHistory } from '../db'
+import { uid } from '../model'
+import type { ToolKind } from '../eng/Tools'
+import { engineAvailable } from './engine'
+import { METHODS, solveLinear, type Method, type Solved, type Step } from './linear'
+import { solveNonlinear } from './nonlinear'
+import { NotLinear } from './parse'
+
+interface Entry { id: string; at: number; equations: string[]; kind: 'linear' | 'nonlinear'; method: string; summary: string }
+type Section = 'systems' | 'tools' | 'history'
+type Level = 1 | 2 | 3
+type Result = { kind: 'linear'; value: Solved } | { kind: 'nonlinear'; value: Awaited<ReturnType<typeof solveNonlinear>> }
+
+const EXAMPLES = ['2x + 3y = 12', '4x − y = 5', 'x + y + z = 6', '', '']
+const num = (v: number) => v.toLocaleString('fr-FR', { maximumSignificantDigits: 10 }).replace('-', '−')
+const KEYS = ['x', 'y', 'z', 't', 'u', '=', '+', '−', '×', '/', '(', ')', '^', '²', '√', 'sin(', 'cos(', 'ln(', 'e', 'π', ',']
+
+// Le brouillon survit à la fermeture du module.
+const draft = { n: 2, lines: ['', '', '', '', ''], method: 'gauss' as Method, level: 2 as Level }
+
+/** Fraction affichée l'une au-dessus de l'autre quand la valeur est un simple quotient. */
+export function Frac({ value }: { value: string }) {
+  const m = value.match(/^(−?)(\d+)\/(\d+)$/)
+  return m ? <span className="frac-wrap">{m[1]}<span className="frac"><span>{m[2]}</span><span>{m[3]}</span></span></span> : <>{value}</>
+}
+
+function StepView({ step, i }: { step: Step; i: number }) {
+  return (
+    <li>
+      <b>{i + 1}. {step.title}</b>
+      {step.matrix && (
+        <div className="matrix"><table><tbody>{step.matrix.map((r, k) => <tr key={k}>{r.map((v, j) => <td key={j}><Frac value={v} /></td>)}</tr>)}</tbody></table></div>
+      )}
+      {step.lines?.map((l, k) => <div key={k}>{l}</div>)}
+    </li>
+  )
+}
+
+interface Props {
+  onClose(): void
+  onTool(kind: ToolKind): void
+  onCalculator(): void
+  onInsert?(text: string): void
+}
+
+export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
+  const [section, setSection] = useState<Section>('systems')
+  const [state, setState] = useState(draft)
+  const update = (patch: Partial<typeof draft>) => { Object.assign(draft, patch); setState({ ...draft }) }
+  const [result, setResult] = useState<Result | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
+  const [entries, setEntries] = useState<Entry[]>([])
+  const [focus, setFocus] = useState(0)
+
+  const refresh = () => allHistory<Entry>().then((list) => setEntries(list.sort((a, b) => b.at - a.at)), () => {})
+  useEffect(() => { refresh() }, [])
+
+  const lines = state.lines.slice(0, state.n)
+  const edit = (i: number, value: string) => { update({ lines: state.lines.map((l, k) => (k === i ? value : l)) }); setResult(null); setError('') }
+
+  async function remember(kind: Entry['kind'], method: string, summary: string) {
+    const same = entries.find((e) => e.method === method && e.equations.join('\n') === lines.join('\n'))
+    await putHistory({ id: same?.id ?? uid(), at: Date.now(), equations: lines, kind, method, summary } satisfies Entry).then(refresh, () => {})
+  }
+
+  async function solve() {
+    setError(''); setResult(null)
+    try {
+      let value: Solved
+      try { value = solveLinear(lines, state.method) }
+      catch (e) {
+        if (!(e instanceof NotLinear)) throw e
+        setBusy('Système non linéaire : démarrage du moteur (quelques secondes, plus au premier usage)…')
+        const out = await solveNonlinear(lines)
+        setResult({ kind: 'nonlinear', value: out })
+        await remember('nonlinear', 'Newton-Raphson', `${out.solutions.length} solution(s) trouvée(s)`)
+        return
+      }
+      setResult({ kind: 'linear', value })
+      await remember('linear', value.method, value.values.length ? value.values.map((v) => `${v.name} = ${v.exact}`).join(' ; ') : value.summary)
+    } catch (e) { setError((e as Error).message) }
+    finally { setBusy('') }
+  }
+
+  const answer = () => !result ? '' : result.kind === 'linear'
+    ? [...lines, '', result.value.summary, ...result.value.values.map((v) => `${v.name} = ${v.exact}${v.approx ? ` ≈ ${v.approx}` : ''}`)].join('\n')
+    : [...lines, '', 'Solutions numériques (approchées) :', ...result.value.solutions.map((s) => result.value.variables.map((v, i) => `${v} ≈ ${num(s.x[i])}`).join(' ; '))].join('\n')
+
+  const press = (k: string) => edit(focus, state.lines[focus] + k)
+
+  return (
+    <div className="sci-module" data-testid="sci">
+      <div className="sci-head">
+        <h1>Calculatrice scientifique</h1>
+        <button onClick={onClose}>Fermer</button>
+      </div>
+      <div className="sci-tabs" role="tablist">
+        {([['systems', 'Systèmes d’équations'], ['tools', 'Autres calculs'], ['history', `Historique (${entries.length})`]] as [Section, string][]).map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={section === id} onClick={() => setSection(id)}>{label}</button>
+        ))}
+      </div>
+
+      {section === 'systems' && (
+        <>
+          <div className="sci-row">
+            <label>Nombre d’inconnues
+              <select aria-label="Nombre d’inconnues" value={state.n} onChange={(e) => { update({ n: +e.target.value }); setResult(null); setFocus(0) }}>
+                {[2, 3, 4, 5].map((n) => <option key={n}>{n}</option>)}
+              </select>
+            </label>
+            <label>Méthode
+              <select aria-label="Méthode" value={state.method} onChange={(e) => { update({ method: e.target.value as Method }); setResult(null) }}>
+                {Object.entries(METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+          </div>
+          {lines.map((l, i) => (
+            <label key={i} className="sci-equation">({i + 1})
+              <input aria-label={`Équation ${i + 1}`} autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder={EXAMPLES[i] ? `ex. ${EXAMPLES[i]}` : ''}
+                value={l} onFocus={() => setFocus(i)} onChange={(e) => edit(i, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && solve()} />
+            </label>
+          ))}
+          <div className="sci-keys" aria-label="Clavier mathématique">
+            {KEYS.map((k) => <button key={k} onPointerDown={(e) => e.preventDefault()} onClick={() => press(k === '√' ? 'sqrt(' : k === 'π' ? 'pi' : k)}>{k}</button>)}
+            <button aria-label="Effacer un caractère" onPointerDown={(e) => e.preventDefault()} onClick={() => edit(focus, state.lines[focus].slice(0, -1))}>⌫</button>
+          </div>
+          <div className="sci-row">
+            <button className="primary" disabled={!!busy} onClick={solve}>Résoudre</button>
+            <button onClick={() => { update({ lines: ['', '', '', '', ''] }); setResult(null); setError('') }}>Tout effacer</button>
+          </div>
+          {busy && <p role="status">{busy}</p>}
+          {error && <p className="sci-error" role="alert">{error}</p>}
+
+          {result && (
+            <div className="sci-result" data-testid="sci-result">
+              <div className="sci-levels" role="group" aria-label="Niveau de détail">
+                {([[1, 'Résultat'], [2, 'Méthode'], [3, 'Démonstration complète']] as [Level, string][]).map(([n, label]) => (
+                  <button key={n} aria-pressed={state.level === n} onClick={() => update({ level: n })}>{label}</button>
+                ))}
+              </div>
+              {result.kind === 'linear' ? (
+                <>
+                  <h2>{result.value.summary}</h2>
+                  {result.value.values.map((v) => (
+                    <p className="sci-value" key={v.name}>{v.name} = <Frac value={v.exact} />{v.approx && <small> ≈ {v.approx}</small>}</p>
+                  ))}
+                  {result.value.values.length > 0 && <small>Valeurs exactes{result.value.values.some((v) => v.approx) ? ' ; « ≈ » indique une valeur arrondie' : ''}.</small>}
+                  {state.level >= 2 && <><h3>Méthode : {result.value.method}</h3><p>{result.value.formula}</p></>}
+                  {state.level === 3 && (
+                    <>
+                      <h3>Démonstration</h3>
+                      <ol className="sci-steps">{result.value.steps.map((s, i) => <StepView key={i} step={s} i={i} />)}</ol>
+                      {result.value.checks.length > 0 && <><h3>Vérification</h3>{result.value.checks.map((c) => <div key={c}>{c}</div>)}</>}
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  <h2>{result.value.solutions.length ? `${result.value.solutions.length} solution(s) trouvée(s), approchées` : 'Aucune solution trouvée'}</h2>
+                  {result.value.solutions.map((s, k) => (
+                    <p className="sci-value" key={k}>{result.value.variables.map((v, i) => `${v} ≈ ${num(s.x[i])}`).join('   ;   ')}</p>
+                  ))}
+                  <small>Recherche numérique depuis {result.value.starts} points de départ : d’autres solutions peuvent exister, et ne rien trouver ne prouve pas qu’il n’y en a pas. Les angles sont en radians.</small>
+                  {state.level >= 2 && <><h3>Méthode : Newton-Raphson multidimensionnel amorti</h3><p>X(k+1) = X(k) − λ · J(X(k))⁻¹ · F(X(k)), où J est la matrice jacobienne et λ ≤ 1 l’amortissement.</p></>}
+                  {state.level === 3 && (
+                    <>
+                      <h3>Système F(X) = 0</h3>
+                      {result.value.equations.map((e, i) => <div key={i}>{e}</div>)}
+                      <h3>Matrice jacobienne</h3>
+                      <div className="matrix"><table><tbody>{result.value.jacobian.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{v}</td>)}</tr>)}</tbody></table></div>
+                      {result.value.solutions.map((s, k) => (
+                        <div key={k}>
+                          <h3>Itérations vers la solution {k + 1}</h3>
+                          <div className="matrix"><table>
+                            <thead><tr><th>k</th>{result.value.variables.map((v) => <th key={v}>{v}</th>)}<th>erreur</th></tr></thead>
+                            <tbody>{s.trace.map((t) => <tr key={t.k}><td>{t.k}</td>{t.x.map((v, i) => <td key={i}>{num(v)}</td>)}<td>{t.error.toExponential(1)}</td></tr>)}</tbody>
+                          </table></div>
+                          <div>Vérification : plus grand écart entre les deux membres = {s.residual.toExponential(1)} ✓</div>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </>
+              )}
+              <div className="sci-row">
+                <button onClick={() => navigator.clipboard.writeText(answer()).then(() => setBusy('Résultat copié.'), () => setError('Copie impossible ici.'))}>Copier le résultat</button>
+                {onInsert && <button onClick={() => onInsert(answer())}>Insérer dans la page</button>}
+              </div>
+            </div>
+          )}
+          {!engineAvailable() && <p><small>Ici, seuls les systèmes linéaires sont disponibles. Les systèmes non linéaires demandent l’application en ligne ou installée.</small></p>}
+        </>
+      )}
+
+      {section === 'tools' && (
+        <>
+          <p>Outils déjà présents dans l’application. Les modules détaillés (dérivées symboliques, algèbre, complexes…) viendront aux étapes suivantes.</p>
+          <div className="sci-grid">
+            <button onClick={onCalculator}>🧮 Calculatrice</button>
+            <button onClick={() => onTool('equation')}>🟰 Équations</button>
+            <button onClick={() => onTool('matrix')}>🔢 Matrices</button>
+            <button onClick={() => onTool('integral')}>∫ Intégrale et dérivée</button>
+            <button onClick={() => onTool('stats')}>📊 Statistiques</button>
+            <button onClick={() => onTool('graph')}>📈 Graphiques</button>
+            <button onClick={() => onTool('units')}>📏 Conversions</button>
+            <button onClick={() => onTool('beam')}>🏗 Poutre</button>
+            <button onClick={() => onTool('continuous')}>🌉 Hyperstatique</button>
+            <button onClick={() => onTool('truss')}>🔺 Treillis</button>
+            <button onClick={() => onTool('section')}>▭ Sections</button>
+          </div>
+        </>
+      )}
+
+      {section === 'history' && (
+        entries.length === 0 ? <p>Aucun calcul enregistré pour l’instant.</p> : (
+          <ul className="sci-history">
+            {entries.map((e) => (
+              <li key={e.id}>
+                <div>{e.equations.map((q, i) => <div key={i}>{q}</div>)}<b>{e.summary}</b><small> {e.method} · {new Date(e.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</small></div>
+                <button onClick={() => {
+                  update({ n: Math.min(5, Math.max(2, e.equations.length)), lines: [...e.equations, '', '', '', '', ''].slice(0, 5), method: (Object.keys(METHODS) as Method[]).find((k) => METHODS[k] === e.method) ?? state.method })
+                  setResult(null); setError(''); setSection('systems')
+                }}>Reprendre</button>
+                <button aria-label="Supprimer ce calcul" onClick={() => deleteHistory(e.id).then(refresh)}>🗑</button>
+              </li>
+            ))}
+          </ul>
+        )
+      )}
+    </div>
+  )
+}

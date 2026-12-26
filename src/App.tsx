@@ -10,6 +10,7 @@ import { ImageEditor } from './ImageEditor'
 import { Calculator } from './Calculator'
 import { SearchWindow } from './SearchWindow'
 import { Home } from './Home'
+import { SciModule } from './sci/SciModule'
 import { backupAge, canShare, lastBackup, markBackup, needsBackup, shareFile } from './safety'
 import { ToolDialog, type Result, type ToolKind } from './eng/Tools'
 import { SheetView, decodeText, isCsv } from './SheetView'
@@ -74,6 +75,7 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [diag, setDiag] = useState(false)
   const [calc, setCalc] = useState(false)
+  const [sci, setSci] = useState(false)
   const [backedUp, setBackedUp] = useState(lastBackup)
   const [remind, setRemind] = useState(true)
   const [tool, setTool] = useState<ToolKind | null>(null)
@@ -219,7 +221,7 @@ export default function App() {
         onClick={() => { if (press.current.long) { press.current.long = false; return } setSizing(null); set({ tool: id }) }}>{icon}</button>
     )
   })
-  const open = (id: string) => { setPageId(id); setHome(false); setQuery(''); if (innerWidth <= 900) setSide(false) }
+  const open = (id: string) => { setPageId(id); setHome(false); setSci(false); setQuery(''); if (innerWidth <= 900) setSide(false) }
   const ask = (title: string, value: string, ok: (v: string) => void) => setDialog({ kind: 'name', title, value, ok })
 
   function addFolder(parentId: string | null) {
@@ -361,7 +363,15 @@ export default function App() {
   }
 
   /** Place le résultat d'un outil sous le contenu existant, ou sur une nouvelle page. */
+  /** Texte placé sous les précédents résultats, comme un brouillon. */
+  function insertText(text: string) {
+    const lines = page!.elements.reduce((n, e) => (e.type === 'text' && e.x === 60 ? n + e.text.split('\n').length : n), 0)
+    changeElements([...page!.elements, { id: uid(), type: 'text', color: '#111827', size: 20, x: 60, y: 60 + lines * 32, text }])
+    setNotice('Résultat inséré. Déplacez-le avec l’outil Sélection.')
+  }
+
   async function insertResult(r: Result, onNewPage: boolean) {
+    setSci(false)
     let target = libRef.current.pages.find((x) => x.id === page!.id)!
     const blank = onNewPage || !!target.sheet
     if (blank) target = newPage(notebook!.id, { ...DEFAULT_PAPER, template: 'blank' })
@@ -529,7 +539,7 @@ export default function App() {
     <div className="app">
       <header>
         <button aria-label="Menu" title="Cahiers" aria-expanded={!home && side && tab === 'books'} onClick={() => { if (home) { setHome(false); setTab('books'); setSide(true) } else togglePanel('books') }}>☰</button>
-        <button aria-label="Mes notes" title="Mes notes" onClick={() => setHome(true)}>📚</button>
+        <button aria-label="Mes notes" title="Mes notes" onClick={() => { setSci(false); setHome(true) }}>📚</button>
         <strong className="brand">Civil Notes AI</strong>
         <input className="title" aria-label="Titre de la page" placeholder={`${notebook.name} · page ${index + 1}`} value={page.title} onChange={(e) => patchPage(page.id, { title: e.target.value })} />
         <span className={'status ' + status} role="status">{status === 'ok' ? '✓ Enregistré' : status === 'saving' ? 'Enregistrement…' : '⚠ Non enregistré'}</span>
@@ -558,7 +568,7 @@ export default function App() {
           <button key={id} aria-pressed={ribbon === id} onClick={() => setRibbon(id)}>{label}</button>
         ))}
       </div>
-      <nav className="ribbon" aria-label="Ruban" onClick={(e) => { const b = (e.target as HTMLElement).closest('button'); if (b && !b.closest('[data-stay]')) setHome(false) }}>
+      <nav className="ribbon" aria-label="Ruban" onClick={(e) => { const b = (e.target as HTMLElement).closest('button'); if (b && !b.closest('[data-stay]')) { setHome(false); setSci(false) } }}>
         {ribbon === 'home' && (page.sheet ? <p>Feuille de calcul : modifiez les cellules dans le tableau ci-dessous.</p> : (
           <>
             {group('Annulation', <>
@@ -593,6 +603,7 @@ export default function App() {
         {ribbon === 'tools' && (
           <>
             {group('Calcul', <>
+              <span data-stay className="contents">{command('🔬', 'Calculatrice scientifique', () => { setHome(false); setSci(true) })}</span>
               {command('🧮', 'Calculatrice', () => setCalc(true))}
               {command('📏', 'Conversion', () => setTool('units'))}
               {command('🟰', 'Équations', () => setTool('equation'))}
@@ -717,6 +728,10 @@ export default function App() {
             )}
           </aside>
         )}
+        {sci && (
+          <SciModule onClose={() => setSci(false)} onTool={setTool} onCalculator={() => setCalc(true)}
+            onInsert={page.sheet ? undefined : (text) => { insertText(text); setSci(false) }} />
+        )}
         <main>
           {page.sheet ? (
             <SheetView key={page.id} sheet={page.sheet} onChange={(sheet) => patchPage(page.id, { sheet })} onNotice={setNotice} />
@@ -732,14 +747,7 @@ export default function App() {
             }}
             onPen={() => { setSettings((s) => ({ ...s, finger: false })); setNotice('S Pen détecté : le doigt déplace maintenant la page.') }} />
           )}
-          {calc && (
-            <Calculator onClose={() => setCalc(false)} onInsert={page.sheet ? undefined : (text) => {
-              // Placé sous les précédents résultats, comme un brouillon.
-              const lines = page.elements.filter((e) => e.type === 'text' && e.x === 60).length
-              changeElements([...page.elements, { id: uid(), type: 'text', color: '#111827', size: 20, x: 60, y: 60 + lines * 32, text }])
-              setNotice('Résultat inséré. Déplacez-le avec l’outil Sélection.')
-            }} />
-          )}
+          {calc && <Calculator onClose={() => setCalc(false)} onInsert={page.sheet ? undefined : insertText} />}
           {tool && <ToolDialog kind={tool} onInsert={insertResult} onClose={() => setTool(null)} />}
           {searching && (
             <SearchWindow library={lib} notebookId={notebook.id} currentPage={page.id} query={keyword} setQuery={setKeyword}
@@ -762,7 +770,7 @@ export default function App() {
         </main>
       </div>
 
-      <footer hidden={home}>
+      <footer hidden={home || sci}>
         <button aria-label="Page précédente" disabled={index === 0} onClick={() => open(notebook.pageIds[index - 1])}>‹</button>
         <span data-testid="pageno">Page {index + 1} / {notebook.pageIds.length}</span>
         <button aria-label="Page suivante" disabled={index === notebook.pageIds.length - 1} onClick={() => open(notebook.pageIds[index + 1])}>›</button>
