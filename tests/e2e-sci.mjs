@@ -196,6 +196,23 @@ await calc('convert', { Angle: '45' }, /π\/4[\s\S]*45° 0′/)
 await calc('trigsimplify', { Expression: 'sin(x)^2 + cos(x)^2' }, /1[\s\S]*/)
 await calc('trigexpand', { Expression: 'sin(2x)' }, /2·sin\(x\)·cos\(x\)/)
 
+// Béton armé : l'utilisateur choisit la norme.
+await page.getByRole('tab', { name: /Béton armé/ }).click()
+assert.match(await page.locator('.sci-module').innerText(), /Choisis la norme/)
+assert.equal(await page.getByRole('button', { name: 'Calculer', exact: true }).count(), 0)
+for (const [norm, expected] of [['ec', /As à prévoir = 991 mm²/], ['csa', /As à prévoir = 1 298 mm²/], ['aci', /As à prévoir = 1 128 mm²/], ['bael', /As à prévoir/]]) {
+  await page.getByLabel('Norme').selectOption(norm)
+  await click('Remplir avec un exemple'); await click('Calculer')
+  assert.match(await result.innerText(), expected, norm)
+}
+await page.getByLabel('Calcul').selectOption('shear')
+await click('Remplir avec un exemple'); await click('Calculer'); await click('Démonstration complète')
+assert.match(await result.innerText(), /Étriers : espacement s ≤ \d+ mm[\s\S]*BAEL/)
+if (out) await page.screenshot({ path: `${out}/sci-beton.png`, fullPage: true })
+await page.getByRole('tab', { name: 'Algèbre', exact: true }).click()
+await page.getByRole('tab', { name: /Béton armé/ }).click()
+assert.equal(await page.getByLabel('Norme').inputValue(), 'bael')
+
 await page.getByRole('tab', { name: /Historique/ }).click()
 await page.locator('.sci-history li', { hasText: 'Intégrale double' }).first().getByRole('button', { name: 'Reprendre' }).click()
 assert.equal(await page.getByLabel('Opération').inputValue(), 'double')

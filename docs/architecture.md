@@ -148,3 +148,7 @@ Onglets Dérivées, Intégrales, Limites et séries (`analysis.ts`, `Analysis.ts
 ## 0.21 : algèbre, complexes, trigonométrie
 
 Trois onglets sur le même formulaire que l'analyse ; calculs dans `public/moteur/algebra.py`.
+
+## 0.22 : béton armé
+
+`src/sci/concrete.ts` (calculs, sans moteur Python) : Eurocodes, CSA A23.3, ACI 318-19, BAEL 91 mod. 99. La norme choisie est retenue dans `cn:norm`.
