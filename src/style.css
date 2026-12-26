@@ -282,3 +282,9 @@ footer[hidden] { display:none; }
 .wallpaper-settings input { width:120px; }
 .theme-swatch { width:38px; min-width:38px; height:38px; border-radius:50%; border:1px solid var(--line); padding:0; }
 .theme-swatch[aria-pressed=true] { outline:3px solid var(--ink); outline-offset:2px; }
+
+.eraser-mode { display:flex; gap:6px; }
+.eraser-mode button { flex:1; }
+.ribbon-tabs .history .rec { font-size:14px; color:#dc2626; font-weight:700; }
+.recording { display:flex; flex-direction:column; gap:4px; border-top:1px solid var(--line); padding-top:8px; }
+.recording audio { width:100%; }

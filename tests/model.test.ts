@@ -64,3 +64,21 @@ describe('équerre et rapporteur', () => {
     expect(t.pose.angle).toBeCloseTo(Math.PI / 2)
   })
 })
+
+import { cutStroke } from '../src/geometry'
+
+describe('gomme partielle', () => {
+  const stroke = { id: 's', type: 'stroke' as const, tool: 'ball' as const, color: '#000', size: 2, pts: [[0, 0, 0.5], [200, 0, 0.5]] as [number, number, number][] }
+  it('coupe un trait en deux sans toucher au reste', () => {
+    const [left, right, ...rest] = cutStroke(stroke, [100, 0], 10) as (typeof stroke)[]
+    expect(rest).toHaveLength(0)
+    expect(left.id).toBe('s'); expect(right.id).not.toBe('s')
+    expect(left.pts[0][0]).toBe(0); expect(left.pts.at(-1)![0]).toBeLessThan(90); expect(left.pts.at(-1)![0]).toBeGreaterThan(84)
+    expect(right.pts[0][0]).toBeGreaterThan(110); expect(right.pts.at(-1)![0]).toBe(200)
+  })
+  it('raccourcit une extrémité, efface un petit trait, ignore un trait éloigné', () => {
+    expect(cutStroke(stroke, [0, 0], 10)).toHaveLength(1)
+    expect(cutStroke(stroke, [100, 0], 300)).toEqual([])
+    expect(cutStroke(stroke, [100, 50], 10)).toBeNull()
+  })
+})

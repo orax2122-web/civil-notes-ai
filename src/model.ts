@@ -57,6 +57,8 @@ export interface Notebook {
 export interface Page {
   id: string; notebookId: string; title: string; favorite: boolean
   paper: Paper; elements: Element[]; updatedAt: number
+  /** Enregistrements audio faits sur cette page. */
+  audio?: Recording[]
   /** Marque-page posé sur la page. */
   bookmark?: { color: string; label: string }
   /** Page issue d'un PDF : le document d'origine sert de fond. */
@@ -66,6 +68,7 @@ export interface Page {
   /** Page affichant un classeur Excel ou CSV. */
   sheet?: SheetData
 }
+export interface Recording { id: string; asset: string; name: string; seconds: number; at: number }
 export interface SheetData {
   source: string; name: string; text: string
   edits: Record<string, Record<string, string>>
@@ -110,6 +113,7 @@ export function assetIds(pages: Page[]): string[] {
     ...(p.pdf ? [p.pdf.asset] : []),
     ...(p.bg ? [p.bg.asset, p.bg.source] : []),
     ...(p.sheet ? [p.sheet.source] : []),
+    ...(p.audio ?? []).map((r) => r.asset),
     ...p.elements.flatMap((e) => (e.type === 'image' ? [e.asset] : [])),
   ]))]
 }

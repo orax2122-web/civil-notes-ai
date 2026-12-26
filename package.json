@@ -1,6 +1,6 @@
 {
   "name": "civil-notes-ai",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build && node scripts/escape-fffd.mjs && node scripts/fetch-engine.mjs",
     "preview": "vite preview --host",
     "test": "vitest run",
-    "test:e2e": "node tests/e2e.mjs && node tests/e2e-phase2.mjs && node tests/e2e-phase3.mjs && node tests/e2e-tools.mjs && node tests/e2e-sci.mjs"
+    "test:e2e": "node tests/e2e.mjs && node tests/e2e-phase2.mjs && node tests/e2e-phase3.mjs && node tests/e2e-tools.mjs && node tests/e2e-sci.mjs && node tests/e2e-notes.mjs"
   },
   "dependencies": {
     "docx-preview": "^0.4.1",

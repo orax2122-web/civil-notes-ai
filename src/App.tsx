@@ -12,6 +12,7 @@ import { SearchWindow } from './SearchWindow'
 import { Home, type HomeWallpaper } from './Home'
 import { bounds } from './geometry'
 import { THEMES } from './themes'
+import { RecordingItem, clock, useRecorder } from './Audio'
 import { SciModule } from './sci/SciModule'
 import { backupAge, canShare, lastBackup, markBackup, needsBackup, shareFile } from './safety'
 import { ToolDialog, type Result, type ToolKind } from './eng/Tools'
@@ -48,6 +49,7 @@ type Dialog =
   | { kind: 'comment'; at: [number, number]; old?: Element }
   | { kind: 'note'; id: string }
   | { kind: 'bookmarks' }
+  | { kind: 'audio' }
   | { kind: 'pdftext'; text: string; title?: string }
   | null
 
@@ -152,6 +154,7 @@ export default function App() {
   useEffect(() => { setPref('settings', settings) }, [settings])
   useEffect(() => { setPref('home', homeAtStart) }, [homeAtStart])
   useEffect(() => { setPref('dark', dark); document.documentElement.dataset.theme = dark ? 'dark' : 'light' }, [dark])
+  const [clip, setClip] = useState<Element[]>([])
   const [homeWallpaper, setHomeWallpaper] = useState<HomeWallpaper | null>(() => pref('homeWallpaper', null))
   useEffect(() => { setPref('homeWallpaper', homeWallpaper) }, [homeWallpaper])
   const [palette, setPalette] = useState<string>(() => pref('palette', 'slate'))
@@ -208,6 +211,12 @@ export default function App() {
     const t = setTimeout(() => setNotice(''), 5000)
     return () => clearTimeout(t)
   }, [notice])
+
+  const recorder = useRecorder((pageId, recording) => {
+    const target = libRef.current.pages.find((p) => p.id === pageId) ?? libRef.current.pages[0]
+    patchPage(target.id, { audio: [...(target.audio ?? []), recording] })
+    setNotice('Enregistrement ajouté à la page.')
+  }, setNotice)
 
   if (!lib || !page || !notebook) return <Loading />
 
@@ -387,6 +396,17 @@ export default function App() {
       setTimeout(() => canvas.current?.select([el.id]), 0)
     } catch {
       setNotice("Cette image ne peut pas être lue.")
+    }
+  }
+
+
+  /** Page suivante ou précédente par glissement ; une page est ajoutée après la dernière si elle n'est pas vide. */
+  function flip(direction: 1 | -1) {
+    const i = notebook!.pageIds.indexOf(page!.id), next = notebook!.pageIds[i + direction]
+    if (next) return open(next)
+    if (direction === 1 && !page!.sheet && (page!.elements.length || page!.pdf || page!.bg)) {
+      insertPage(newPage(notebook!.id, page!.paper), i + 1)
+      setNotice('Nouvelle page ajoutée.')
     }
   }
 
@@ -672,8 +692,9 @@ export default function App() {
         {([['home', 'Accueil'], ['insert', 'Insertion'], ['tools', 'Outils'], ['view', 'Affichage'], ['options', 'Options']] as const).map(([id, label]) => (
           <button key={id} aria-pressed={ribbon === id} onClick={() => setRibbon(id)}>{label}</button>
         ))}
-        {!home && !page.sheet && (
+        {(recorder.state || (!home && !page.sheet)) && (
           <span className="history">
+            {recorder.state && <button className="rec" aria-label="Arrêter l’enregistrement" onClick={recorder.stop}>⏹ {clock(recorder.elapsed)}</button>}
             <button aria-label="Annuler" title="Annuler" onClick={() => step('undo')}>↶</button>
             <button aria-label="Rétablir" title="Rétablir" onClick={() => step('redo')}>↷</button>
           </span>
@@ -705,6 +726,10 @@ export default function App() {
               {group('Post-it', <>
                 {NOTE_COLORS.map(([color, name]) => <button key={color} className="note-swatch" aria-label={`Post-it ${name}`} title={`Post-it ${name}`} style={{ background: color }} onClick={() => { set({ tool: 'lasso' }); canvas.current?.addNote(color) }} />)}
                 {selected > 0 && page.elements.some((e) => e.type === 'note' && canvas.current?.selected().includes(e.id)) && <button onClick={() => setDialog({ kind: 'note', id: page.elements.find((e) => e.type === 'note' && canvas.current!.selected().includes(e.id))!.id })}>Écrire au clavier</button>}
+              </>)}
+              {group('Cours', <>
+                {command(recorder.state ? '⏹' : '🎙', recorder.state ? 'Arrêter' : 'Enregistrer l’audio', () => (recorder.state ? recorder.stop() : recorder.start(page.id)))}
+                {!!page.audio?.length && command('🔊', 'Écouter', () => setDialog({ kind: 'audio' }))}
               </>)}
               {group('Repères', command('🔖', 'Marque-page', () => setDialog({ kind: 'bookmarks' })))}
               {group('Formes', toolButtons('line', 'rect', 'ellipse'))}
@@ -780,7 +805,13 @@ export default function App() {
           <div className="sizing" role="dialog" aria-label="Réglage de la taille" style={{ left: sizing.left, top: sizing.top }}>
             <b>{sizing.tool === 'eraser' ? 'Gomme (diamètre)' : 'Épaisseur du trait'}</b>
             {sizing.tool === 'eraser'
-              ? slider('Diamètre de la gomme', settings.eraser, 6, 100, 2, (eraser) => set({ eraser }), Math.min(30, settings.eraser * 0.5))
+              ? <>
+                {slider('Diamètre de la gomme', settings.eraser, 6, 100, 2, (eraser) => set({ eraser }), Math.min(30, settings.eraser * 0.5))}
+                <div className="eraser-mode">
+                  <button aria-pressed={!settings.wholeStroke} onClick={() => set({ wholeStroke: false })}>Partie touchée</button>
+                  <button aria-pressed={!!settings.wholeStroke} onClick={() => set({ wholeStroke: true })}>Trait entier</button>
+                </div>
+              </>
               : slider('Épaisseur du trait', settings.size, 0.5, 16, 0.5, (size) => set({ size }), Math.min(26, settings.size * 1.6), settings.color)}
           </div>
         </>
@@ -868,6 +899,7 @@ export default function App() {
             onComment={(at, old) => setDialog({ kind: 'comment', at, old })}
             onNote={(id) => setDialog({ kind: 'note', id })}
             onCapture={showCapture}
+            onFlip={flip}
             onDoubleTap={() => {
               const erasing = settings.tool === 'eraser'
               if (!erasing) lastPen.current = settings.tool
@@ -894,6 +926,7 @@ export default function App() {
                 const one = selected === 1 && page.elements.find((e) => e.id === canvas.current?.selected()[0])
                 return one && one.type === 'image' ? <button onClick={() => setEditImage(one)}>Retoucher</button> : null
               })()}
+              <button onClick={() => { setClip(canvas.current!.copy()); setNotice('Copié. Ouvrez la page voulue puis touchez Coller.') }}>Copier</button>
               <button onClick={() => canvas.current?.duplicate()}>Dupliquer</button>
               <button onClick={() => canvas.current?.remove()}>Supprimer</button>
               <button onClick={() => canvas.current?.deselect()}>Fermer</button>
@@ -909,7 +942,9 @@ export default function App() {
         <button aria-label="Page suivante" disabled={index === notebook.pageIds.length - 1} onClick={() => open(notebook.pageIds[index + 1])}>›</button>
         <span className="sep" />
         <button onClick={() => insertPage(newPage(notebook.id, page.paper), index + 1)}>+ Page</button>
-        <button onClick={() => insertPage({ ...page, id: uid(), favorite: false, updatedAt: Date.now(), elements: page.elements.map((e) => ({ ...e, id: uid() })), bookmark: undefined }, index + 1)}>Dupliquer</button>
+        <button onClick={() => insertPage({ ...page, id: uid(), favorite: false, updatedAt: Date.now(), elements: page.elements.map((e) => ({ ...e, id: uid() })), bookmark: undefined, audio: undefined }, index + 1)}>Dupliquer</button>
+        {clip.length > 0 && !page.sheet && <button onClick={() => { set({ tool: 'lasso' }); canvas.current?.paste(clip) }}>📋 Coller</button>}
+        {!!page.audio?.length && <button aria-label="Écouter les enregistrements" onClick={() => setDialog({ kind: 'audio' })}>🔊 {page.audio.length}</button>}
         <button aria-label="Avancer la page" onClick={() => reorder(-1)}>⇤</button>
         <button aria-label="Reculer la page" onClick={() => reorder(1)}>⇥</button>
         {lib.notebooks.length > 1 && (
@@ -964,6 +999,12 @@ export default function App() {
                 <h2>{dialog.name}</h2>
                 <button type="button" className="choice" onClick={() => dialog.choose('pdf')}><b>Convertir en PDF</b><small>Des pages à annoter. Les cellules ne sont plus modifiables.</small></button>
                 <button type="button" className="choice" onClick={() => dialog.choose('table')}><b>Garder le tableau modifiable</b><small>Cellules, formules et export XLSX.</small></button>
+              </>
+            ) : dialog.kind === 'audio' ? (
+              <>
+                <h2>Enregistrements de cette page</h2>
+                {(page.audio ?? []).map((r) => <RecordingItem key={r.id} recording={r} onRemove={() => patchPage(page.id, { audio: page.audio!.filter((x) => x.id !== r.id) })} />)}
+                {!page.audio?.length && <p>Aucun enregistrement.</p>}
               </>
             ) : dialog.kind === 'note' ? (
               <>
@@ -1024,7 +1065,7 @@ export default function App() {
               </>
             )}
             <div className="actions">
-              {dialog.kind !== 'paper' && dialog.kind !== 'pdftext' && <button type="button" onClick={() => (dialog.kind === 'sheetmode' ? dialog.choose(null) : setDialog(null))}>Annuler</button>}
+              {dialog.kind !== 'paper' && dialog.kind !== 'pdftext' && dialog.kind !== 'audio' && <button type="button" onClick={() => (dialog.kind === 'sheetmode' ? dialog.choose(null) : setDialog(null))}>Annuler</button>}
               <button className="primary" type="submit" hidden={dialog.kind === 'sheetmode' || dialog.kind === 'capture'}>{dialog.kind === 'confirm' ? 'Supprimer' : dialog.kind === 'saveas' ? 'Enregistrer' : dialog.kind === 'bookmarks' ? 'Marquer cette page' : 'OK'}</button>
             </div>
           </form>

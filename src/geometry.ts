@@ -231,3 +231,22 @@ export function rulerWorld(r: Ruler, u: number, v: number): XY {
   const c = Math.cos(r.angle), s = Math.sin(r.angle)
   return [r.x + u * c - v * s, r.y + u * s + v * c]
 }
+
+/** Efface seulement la partie touchée d'un trait : renvoie les morceaux restants, ou null s'il n'est pas atteint. */
+export function cutStroke(s: Extract<Element, { type: 'stroke' }>, at: XY, radius: number): Element[] | null {
+  if (!hits(s, at, radius)) return null
+  const reach = radius + s.size / 2, step = Math.max(0.5, Math.min(3, reach / 3))
+  // On ajoute des points intermédiaires : un trait rapide en a peu.
+  const dense: typeof s.pts = [s.pts[0]]
+  for (let i = 1; i < s.pts.length; i++) {
+    const [x0, y0, p0] = s.pts[i - 1], [x1, y1, p1] = s.pts[i]
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / step))
+    for (let k = 1; k <= n; k++) dense.push([x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n, p0 + ((p1 - p0) * k) / n])
+  }
+  const runs: (typeof s.pts)[] = [[]]
+  for (const q of dense) {
+    if (Math.hypot(q[0] - at[0], q[1] - at[1]) > reach) runs[runs.length - 1].push(q)
+    else if (runs[runs.length - 1].length) runs.push([])
+  }
+  return runs.filter((r) => r.length > 1).map((pts, i) => ({ ...s, id: i ? `${s.id}~${Math.random().toString(36).slice(2, 8)}` : s.id, pts }))
+}

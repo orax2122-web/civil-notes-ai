@@ -215,7 +215,7 @@ await calc('trigexpand', { Expression: 'sin(2x)' }, /2·sin\(x\)·cos\(x\)/)
 
 // Béton armé : l'utilisateur choisit la norme.
 await go(/Béton armé/)
-assert.match(await page.locator('.sci-module').innerText(), /Choisis la norme[\s\S]*Eurocodes[\s\S]*BAEL[\s\S]*Version 0\.30/)
+assert.match(await page.locator('.sci-module').innerText(), /Choisis la norme[\s\S]*Eurocodes[\s\S]*BAEL[\s\S]*Version 0\.31/)
 assert.equal(await page.getByRole('button', { name: 'Calculer', exact: true }).count(), 0)
 for (const [norm, expected] of [['ec', /As à prévoir = 991 mm²/], ['csa', /As à prévoir = 1 298 mm²/], ['aci', /As à prévoir = 1 128 mm²/], ['bael', /As à prévoir/]]) {
   if (norm === 'ec') await click('Eurocodes')

@@ -177,3 +177,7 @@ Figures dessinées en SVG (`shapes.ts`), feuilles A4 générées en image (`form
 
 L'image de fond ne s'affiche que derrière « Mes notes » (préférence locale depuis 0.29, hors sauvegarde). Les réglages ont quitté Affichage pour Options.
 Thèmes sombres : attribut `data-palette` (`themes.ts`, `style.css`) ; « Feuille sombre » est un filtre d'affichage seulement.
+
+## 0.31 : prise de notes
+
+Gomme partielle (`cutStroke`), copier-coller entre pages, changement de page par glissement, audio par page (`Audio.tsx`, champ `audio`).

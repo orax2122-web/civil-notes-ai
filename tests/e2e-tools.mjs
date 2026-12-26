@@ -120,7 +120,7 @@ await page.getByRole('slider', { name: 'Diamètre de la gomme' }).fill('100')
 if (out) await page.screenshot({ path: `${out}/t-sliders.png` })
 await dismiss()
 await rub()
-assert.equal((await all()).length, before, 'grande gomme : trait effacé')
+assert.equal((await all()).length, before + 2, 'grande gomme : le trait est coupé')
 
 // Choix de l'emplacement : la fenêtre du système reçoit le nom proposé et le fichier y est écrit.
 await page.evaluate(() => {

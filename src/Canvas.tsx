@@ -1,15 +1,15 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { MM, uid, type Element, type Page, type PenTool, type Pt } from './model'
-import { bounds, dist, hits, lassoSelect, recognize, transform, type Ruler, type XY } from './geometry'
+import { bounds, dist, hits, lassoSelect, recognize, transform, cutStroke, type Ruler, type XY } from './geometry'
 import { drawInstrument, grab, protractor, ruler, snapper, square, turn, SQUARE, type Instrument, type Kind } from './instruments'
 import { drawElement, drawElements, drawPaper } from './render'
 import { imageFor, onAssetReady, pdfBackground } from './assets'
 
 export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand' | 'capture'
 export interface Area { x: number; y: number; w: number; h: number }
-export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean }
-export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[]; addNote(color: string): void }
-interface Props { page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; onCapture(area: Area): void }
+export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean; wholeStroke?: boolean }
+export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[]; addNote(color: string): void; copy(): Element[]; paste(els: Element[]): void }
+interface Props { page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void }
 
 type Action =
   | { k: 'draw'; el: Element; hold?: number; rest?: XY; snapped?: { stroke: Extract<Element, { type: 'stroke' }>; at: XY }; edge?: (q: XY) => XY }
@@ -17,7 +17,7 @@ type Action =
   | { k: 'lasso'; poly: XY[] }
   | { k: 'capture'; from: XY; to: XY }
   | { k: 'move' | 'scale'; from: XY; base: Element[]; box: { x: number; y: number; w: number; h: number } }
-  | { k: 'pan'; last: XY }
+  | { k: 'pan'; last: XY; from: XY }
   | { k: 'ruler'; tool: Instrument; last: XY; rotate: boolean }
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref) {
@@ -35,6 +35,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const tap = useRef<{ at: XY; t: number } | null>(null)
   const lastTap = useRef<{ at: XY; t: number } | null>(null)
   const preview = useRef<Element[]>([])
+  const twoFingers = useRef<{ from: number; to: number } | null>(null)
   const poses = useRef<Record<Kind, Ruler>>({ ruler: { x: 300, y: 300, angle: 0 }, square: { x: 200, y: 520, angle: 0 }, protractor: { x: 400, y: 600, angle: 0 } })
   /** Instruments posés sur la feuille, le dernier étant au-dessus. */
   const instruments = (): Instrument[] => {
@@ -136,6 +137,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     },
     select: (ids) => { setSel(ids); drawBase() },
     selected: () => sel.current,
+    copy: () => P.current.page.elements.filter((e) => sel.current.includes(e.id)),
+    paste: (els) => {
+      // Décalé seulement si l'original est au même endroit sur cette page.
+      const here = new Set(P.current.page.elements.map((e) => JSON.stringify(bounds([e]))))
+      const shift = els.some((e) => here.has(JSON.stringify(bounds([e])))) ? 24 : 0
+      const copies = els.map((e) => ({ ...transform(e, shift, shift), id: uid() }))
+      setSel(copies.map((e) => e.id)); commit([...P.current.page.elements, ...copies])
+    },
     addNote: (color) => {
       const paper = P.current.page.paper, w = 200, h = 170
       const [cx, cy] = world([wrap.current!.clientWidth / 2, wrap.current!.clientHeight / 2])
@@ -225,7 +234,29 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   /** Bouton latéral du S Pen (2) ou extrémité gomme (32). */
   const barrelDown = (e: PointerEvent) => e.pointerType === 'pen' && ((e.buttons & (2 | 32)) !== 0 || e.button === 2 || e.button === 5)
   const eraserRadius = () => P.current.settings.eraser / 2 / view.current.s
-  const erase = (els: Element[], w: XY) => els.filter((x) => x.type === 'image' || x.type === 'note' || !hits(x, w, eraserRadius())) // photos et post-it se suppriment par sélection
+  /** Renvoie le même tableau si rien n'est touché. Photos et post-it se suppriment par sélection. */
+  function erase(els: Element[], w: XY) {
+    let changed = false
+    const out = els.flatMap((x): Element[] => {
+      if (x.type === 'image' || x.type === 'note') return [x]
+      if (x.type === 'stroke' && !P.current.settings.wholeStroke) {
+        const pieces = cutStroke(x, w, eraserRadius())
+        if (!pieces) return [x]
+        changed = true
+        return pieces
+      }
+      if (!hits(x, w, eraserRadius())) return [x]
+      changed = true
+      return []
+    })
+    return changed ? out : els
+  }
+
+  /** Une feuille glissée bien au-delà de son bord fait passer à la page voisine. */
+  function flipped(drag: number): 0 | 1 | -1 {
+    const h = wrap.current!.clientHeight, bottom = view.current.y + P.current.page.paper.height * MM * view.current.s
+    return drag < -80 && bottom < h * 0.6 ? 1 : drag > 80 && view.current.y > h * 0.35 ? -1 : 0
+  }
   /** Efface aussi entre deux positions : un geste rapide ne saute pas de traits. */
   function eraseTo(a: Extract<Action, { k: 'erase' }>, w: XY) {
     const from = a.at ?? w, steps = Math.min(60, Math.max(1, Math.ceil(dist(from, w) / Math.max(1, eraserRadius()))))
@@ -268,7 +299,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     const barrel = barrelDown(ev) || (ev.pointerType === 'pen' && Date.now() - hover.current < 150)
     const tool: Tool = barrel ? 'eraser' : st.tool
-    if (tool === 'hand' || ev.button === 1 || (ev.pointerType === 'touch' && !st.finger)) return start({ k: 'pan', last: s })
+    if (tool === 'hand' || ev.button === 1 || (ev.pointerType === 'touch' && !st.finger)) return start({ k: 'pan', last: s, from: s })
 
     const els = P.current.page.elements
     if (tool === 'capture') {
@@ -321,6 +352,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         const after = [...touches.current.values()]
         const mid = (p: XY[]): XY => [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]
         const m0 = mid(before), m1 = mid(after)
+        twoFingers.current = { from: twoFingers.current?.from ?? m0[1], to: m1[1] }
         view.current.x += m1[0] - m0[0]; view.current.y += m1[1] - m0[1]
         zoomAt(dist(after[0], after[1]) / (dist(before[0], before[1]) || 1), m1[0], m1[1])
         return
@@ -385,6 +417,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   function up(e: React.PointerEvent) {
     const ev = e.nativeEvent
     touches.current.delete(ev.pointerId)
+    if (twoFingers.current && !touches.current.size) {
+      const to = ev.type === 'pointerup' ? flipped(twoFingers.current.to - twoFingers.current.from) : 0
+      twoFingers.current = null
+      if (to) P.current.onFlip(to)
+    }
     // Double toucher du doigt : bascule stylo / gomme.
     if (ev.pointerType === 'touch' && tap.current) {
       const t = tap.current; tap.current = null
@@ -404,7 +441,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       clearTimeout(a.hold)
       const empty = a.el.type === 'shape' && !a.snapped && dist(a.el.pts[0], a.el.pts[1]) < 3
       if (!empty) commit([...els, a.el])
-    } else if (a.k === 'erase') { if (a.els.length !== els.length) commit(a.els) }
+    } else if (a.k === 'erase') { if (a.els !== els) commit(a.els) }
+    else if (a.k === 'pan') { const to = flipped(screen(ev)[1] - a.from[1]); if (to) P.current.onFlip(to) }
     else if (a.k === 'lasso') setSel(lassoSelect(els, a.poly))
     else if (a.k === 'capture') {
       const area = { x: Math.min(a.from[0], a.to[0]), y: Math.min(a.from[1], a.to[1]), w: Math.abs(a.to[0] - a.from[0]), h: Math.abs(a.to[1] - a.from[1]) }

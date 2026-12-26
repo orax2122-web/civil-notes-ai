@@ -223,7 +223,7 @@ for (const late of [false, true]) {
   await pen('mousePressed', late ? 150 : 150, late ? 440 : 470, late ? 'left' : 'right', late ? 1 : 2)
   for (let y = late ? 440 : 470; y <= 530; y += 5) await pen('mouseMoved', 150, y, late ? 'left' : 'right', late ? 3 : 2)
   await pen('mouseReleased', 150, 530, late ? 'left' : 'right', 0)
-  assert.equal((await elements()).length, count - 1, late ? 'bouton après le contact' : 'bouton au contact')
+  assert.equal((await elements()).length, count + 1, late ? 'bouton après le contact' : 'bouton au contact') // trait coupé en deux
 }
 
 // Comportement supposé de la tablette : contact signalé par des mouvements seuls, sans « pointerdown ».
@@ -235,7 +235,7 @@ await page.evaluate(({ x, y }) => {
   for (let dy = -30; dy <= 30; dy += 5) move(dy, 1)
   move(30, 0)
 }, { x: box.x + 150, y: box.y + 230 })
-assert.equal((await elements()).length, total - 1, 'contact sans pointerdown = gomme')
+assert.equal((await elements()).length, total + 1, 'contact sans pointerdown = gomme')
 
 // Cercle tracé lentement (petits pas sur plus d'une seconde), puis stylet immobile.
 await click('Stylo')
