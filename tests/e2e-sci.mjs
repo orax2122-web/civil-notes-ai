@@ -25,8 +25,15 @@ const click = (name) => page.getByRole('button', { name, exact: true }).click()
 const open = async () => { await click('Outils'); await click('Calculatrice scientifique'); await page.getByTestId('sci').waitFor() }
 const fill = async (lines) => { for (const [i, l] of lines.entries()) await page.getByLabel(`Équation ${i + 1}`).fill(l) }
 const result = page.getByTestId('sci-result')
+const go = async (name) => {
+  const menu = page.getByRole('button', { name: '‹ Menu' })
+  if (await menu.count()) await menu.click()
+  await page.getByRole('navigation', { name: 'Menu de la calculatrice' }).getByRole('button', { name, exact: typeof name === 'string' }).click()
+}
 
 await open()
+if (out) await page.screenshot({ path: `${out}/sci-menu.png` })
+await go('Systèmes d’équations')
 await page.getByLabel('Nombre d’inconnues').selectOption('5')
 await fill(['x+y+z+t+u=15', '2x−y+z=3', 'x+3y−t=3', 'z+t+2u=17', '3x−u=−2'])
 await click('Résoudre')
@@ -67,21 +74,23 @@ await result.getByText('Aucune solution trouvée').waitFor({ timeout: 60000 })
 
 // Historique : conservé après rechargement, réutilisable, supprimable.
 await page.reload(); await page.getByText('✓ Enregistré').waitFor(); await open()
-await page.getByRole('tab', { name: /Historique \(4\)/ }).click()
+await page.getByRole('button', { name: /Historique \(4\)/ }).click()
 await page.locator('.sci-history li', { hasText: 'x − y = 1' }).getByRole('button', { name: 'Reprendre' }).click()
 assert.equal(await page.getByLabel('Équation 2').inputValue(), 'x − y = 1')
-await page.getByRole('tab', { name: /Historique/ }).click()
+await page.getByRole('button', { name: /Historique/ }).click()
 await page.getByRole('button', { name: 'Supprimer ce calcul' }).first().click()
-await page.getByRole('tab', { name: /Historique \(3\)/ }).waitFor()
+await page.getByRole('button', { name: /Historique \(3\)/ }).waitFor()
 
 // Outils existants accessibles depuis le module ; hors connexion.
-await page.getByRole('tab', { name: 'Autres calculs' }).click()
-await click('🏗 Poutre')
+await go('Poutre')
+// La fenêtre de la poutre laisse la feuille et la calculatrice accessibles.
+assert.equal(await page.locator('.overlay.side').evaluate((e) => getComputedStyle(e).pointerEvents), 'none')
+if (out) await page.screenshot({ path: `${out}/sci-poutre.png` })
 await page.getByRole('dialog').getByRole('button', { name: 'Fermer' }).click()
 
 // La petite calculatrice est dans le module, et dans lui seul.
 assert.equal(await page.locator('.ribbon').getByRole('button', { name: 'Calculatrice', exact: true }).count(), 0)
-await click('🧮 Calculatrice')
+await go('Calculatrice')
 await page.getByRole('dialog', { name: 'Calculatrice scientifique' }).waitFor()
 await click('Fermer la calculatrice')
 await open()
@@ -93,7 +102,7 @@ const equation = async (text, expected) => {
   await result.waitFor({ timeout: 120000 })
   assert.match(await result.innerText(), expected, text)
 }
-await page.getByRole('tab', { name: 'Équations', exact: true }).click()
+await go('Équations')
 await page.getByLabel('Équation à résoudre').fill('2x = 2'); await click('Résoudre'); await result.waitFor({ timeout: 120000 }); await click('Démonstration complète')
 await equation('x^2 − 5x + 6 = 0', /2 solution\(s\) réelle\(s\)[\s\S]*x = 2[\s\S]*x = 3[\s\S]*Δ = b²/)
 if (out) await page.screenshot({ path: `${out}/sci-equation.png`, fullPage: true })
@@ -115,7 +124,7 @@ await equation('x + y = 2', /x/).catch(() => {})
 await page.getByRole('alert').getByText(/Plusieurs inconnues/).waitFor()
 
 // Matrices.
-await page.getByRole('tab', { name: 'Matrices', exact: true }).click()
+await go('Matrices')
 const matrix = async (name, rows) => { for (const [i, r] of rows.entries()) for (const [j, v] of r.entries()) await page.getByLabel(`${name} ligne ${i + 1} colonne ${j + 1}`, { exact: true }).fill(v) }
 const operation = async (op, expected) => {
   await page.getByLabel('Opération').selectOption(op)
@@ -144,7 +153,7 @@ const calc = async (op, values, expected) => {
   if (!expected.test(text)) console.log(`--- ${op} ${JSON.stringify(values)}\n${text.slice(0, 900)}`)
   assert.match(text, expected, op)
 }
-await page.getByRole('tab', { name: 'Dérivées', exact: true }).click()
+await go('Dérivées')
 await page.getByLabel('Fonction f').fill('x^2 * sin(x)'); await click('Calculer'); await result.waitFor({ timeout: 120000 }); await click('Démonstration complète')
 assert.match(await result.innerText(), /df\/dx = x·\([\s\S]*Produit[\s\S]*concordent ✓/)
 await calc('derive', { 'Fonction f': 'sin(x^2)', 'Ordre': '2' }, /Fonction composée|d\^2f\/dx\^2/)
@@ -154,7 +163,7 @@ await calc('gradient', { 'Fonction f': 'x^2 y + y^3' }, /∂f\/∂x = 2·x·y/)
 await calc('implicit', { 'Relation entre x et y': 'x^2 + y^2 = 25' }, /dy\/dx = −x\/y/)
 await calc('study', { 'Fonction f': 'x^3 - 3x' }, /maximum local en x = −1 : f = 2[\s\S]*minimum local en x = 1 : f = −2/)
 await calc('study', { 'Fonction f': 'x^2 + y^2 - 2x' }, /minimum local en \(1 ; 0\) : f = −1/)
-await page.getByRole('tab', { name: 'Intégrales', exact: true }).click()
+await go('Intégrales')
 await calc('definite', { 'Fonction f': 'x^2' }, /∫ = 9[\s\S]*Contrôle numérique ≈ 9 ✓/)
 await calc('definite', { 'Fonction f': 'exp(-x^2)', De: '-∞', 'à (∞ accepté)': '∞' }, /√\(π\)/)
 await calc('definite', { 'Fonction f': '1/x^2', De: '-1', 'à (∞ accepté)': '1' }, /diverge/)
@@ -163,7 +172,7 @@ await calc('indefinite', { 'Fonction f': 'x * cos(x)' }, /x·sin\(x\) \+ cos\(x\
 await calc('double', { 'Fonction f': 'x y' }, /Intégrale = 1\/8/)
 await calc('triple', { 'Fonction f': '1' }, /Intégrale = 6/)
 if (out) await page.screenshot({ path: `${out}/sci-integral.png`, fullPage: true })
-await page.getByRole('tab', { name: 'Limites et séries', exact: true }).click()
+await go('Limites et séries')
 await calc('limit', { 'Fonction f': 'sin(x)/x' }, /lim = 1/)
 await calc('limit', { 'Fonction f': '1/x' }, /n’existe pas/)
 await calc('limit', { 'Fonction f': '(1 + 1/x)^x', 'en (∞ accepté)': '∞' }, /lim = e/)
@@ -173,7 +182,7 @@ await calc('series', { 'Terme général': '1/n' }, /diverge/)
 await calc('series', { 'Terme général': 'n', 'à (∞ accepté)': '100' }, /Σ = 5050/)
 
 // Algèbre, nombres complexes, trigonométrie.
-await page.getByRole('tab', { name: 'Algèbre', exact: true }).click()
+await go('Algèbre')
 await page.getByLabel('Expression', { exact: true }).fill('x^2 - 5x + 6'); await click('Calculer'); await result.waitFor({ timeout: 120000 })
 assert.match(await result.innerText(), /\(x − 3\)·\(x − 2\)/)
 await calc('factor', { Expression: 'x^4 - 1' }, /\(x − 1\)·\(x \+ 1\)·\(x\^2 \+ 1\)/)
@@ -187,11 +196,11 @@ await calc('inequality', { 'Inéquation': 'x^2 - 5x + 6 >= 0' }, /S = \]−∞ ;
 await calc('inequality', { 'Inéquation': '(x-1)/(x+2) < 0' }, /S = \]−2 ; 1\[/)
 await calc('inequality', { 'Inéquation': 'x^2 <= 0' }, /S = \{0\}/)
 await calc('inequality', { 'Inéquation': '(x-1)^2 > 0' }, /S = \]−∞ ; 1\[ ∪ \]1 ; \+∞\[/)
-await page.getByRole('tab', { name: 'Nombres complexes', exact: true }).click()
+await go('Nombres complexes')
 await calc('forms', { 'Nombre complexe z': '(3+4i)/(1-2i)' }, /z = −1 \+ 2·i[\s\S]*Conjugué : −1 − 2·i[\s\S]*√\(5\)/)
 await calc('forms', { 'Nombre complexe z': '1+i' }, /θ = π\/4 rad ≈ 45°/)
 await calc('roots', { 'Nombre complexe z': '-8' }, /3 racines[\s\S]*−2/)
-await page.getByRole('tab', { name: 'Trigonométrie', exact: true }).click()
+await go('Trigonométrie')
 await calc('value', { Expression: 'sin(30) + cos(60)' }, /= 1/)
 await calc('value', { Expression: 'tan(90)' }, /Non définie/)
 await calc('value', { Expression: 'asin(1/2)' }, /= 30/)
@@ -205,8 +214,8 @@ await calc('trigsimplify', { Expression: 'sin(x)^2 + cos(x)^2' }, /1[\s\S]*/)
 await calc('trigexpand', { Expression: 'sin(2x)' }, /2·sin\(x\)·cos\(x\)/)
 
 // Béton armé : l'utilisateur choisit la norme.
-await page.getByRole('tab', { name: /Béton armé/ }).click()
-assert.match(await page.locator('.sci-module').innerText(), /Choisis la norme[\s\S]*Eurocodes[\s\S]*BAEL[\s\S]*Version 0\.24/)
+await go(/Béton armé/)
+assert.match(await page.locator('.sci-module').innerText(), /Choisis la norme[\s\S]*Eurocodes[\s\S]*BAEL[\s\S]*Version 0\.25/)
 assert.equal(await page.getByRole('button', { name: 'Calculer', exact: true }).count(), 0)
 for (const [norm, expected] of [['ec', /As à prévoir = 991 mm²/], ['csa', /As à prévoir = 1 298 mm²/], ['aci', /As à prévoir = 1 128 mm²/], ['bael', /As à prévoir/]]) {
   if (norm === 'ec') await click('Eurocodes')
@@ -218,13 +227,13 @@ await page.getByLabel('Calcul').selectOption('shear')
 await click('Remplir avec un exemple'); await click('Calculer'); await click('Démonstration complète')
 assert.match(await result.innerText(), /Étriers : espacement s ≤ \d+ mm[\s\S]*BAEL/)
 if (out) await page.screenshot({ path: `${out}/sci-beton.png`, fullPage: true })
-await page.getByRole('tab', { name: 'Algèbre', exact: true }).click()
-await page.getByRole('tab', { name: /Béton armé/ }).click()
+await go('Algèbre')
+await go(/Béton armé/)
 assert.equal(await page.getByLabel('Norme').inputValue(), 'bael')
 
 // Fiches de génie civil, portique, probabilités, PDF.
 for (const tab of ['Résistance des matériaux', 'Portiques', 'Hydraulique', 'Géotechnique', 'Probabilités et suites']) {
-  await page.getByRole('tab', { name: tab, exact: true }).click()
+  await go(tab)
   const select = page.getByLabel('Calcul', { exact: true })
   const ids = (await select.count()) ? await select.locator('option').evaluateAll((o) => o.map((x) => x.value)) : [null]
   for (const id of ids) {
@@ -234,7 +243,7 @@ for (const tab of ['Résistance des matériaux', 'Portiques', 'Hydraulique', 'G�
     assert.doesNotMatch(await result.innerText(), /NaN|undefined|Infinity/, `${tab} ${id}`)
   }
 }
-await page.getByRole('tab', { name: 'Portiques', exact: true }).click()
+await go('Portiques')
 await click('Remplir avec un exemple'); await click('Calculer'); await click('Démonstration complète')
 assert.match(await result.innerText(), /M maximal[\s\S]*Équilibre global[\s\S]*✓/)
 await click('Diagramme V'); await click('Diagramme M')
@@ -251,18 +260,18 @@ const bytes = await readFile(pdfPath)
 assert.equal(bytes.subarray(0, 5).toString(), '%PDF-')
 assert.ok((await PDFDocument.load(bytes)).getPageCount() >= 1 && bytes.length > 20000)
 
-await page.getByRole('tab', { name: /Historique/ }).click()
+await page.getByRole('button', { name: /Historique/ }).click()
 await page.locator('.sci-history li', { hasText: 'Portique plan' }).first().getByRole('button', { name: 'Reprendre' }).click()
 assert.match(await page.getByRole('textbox', { name: /Nœuds : x/ }).inputValue(), /0;3/)
 
-await page.getByRole('tab', { name: /Historique/ }).click()
+await page.getByRole('button', { name: /Historique/ }).click()
 await page.locator('.sci-history li', { hasText: 'Intégrale double' }).first().getByRole('button', { name: 'Reprendre' }).click()
 assert.equal(await page.getByLabel('Opération').inputValue(), 'double')
-await page.getByRole('tab', { name: /Historique/ }).click()
+await page.getByRole('button', { name: /Historique/ }).click()
 await page.locator('.sci-history li', { hasText: 'Déterminant' }).getByRole('button', { name: 'Reprendre' }).click()
 assert.equal(await page.getByLabel('A ligne 1 colonne 1', { exact: true }).inputValue(), '2')
 await context.setOffline(true)
-await page.getByRole('tab', { name: 'Systèmes d’équations' }).click()
+await go('Systèmes d’équations')
 await fill(['x*y = 6', 'x + y = 5'])
 await click('Résoudre')
 await result.getByText(/2 solution\(s\) trouvée\(s\)/).waitFor({ timeout: 90000 })
@@ -284,9 +293,10 @@ await again.goto(`http://localhost:${server.address().port}/`)
 await again.getByText('✓ Enregistré').waitFor({ timeout: 10000 })
 await again.getByRole('button', { name: 'Outils', exact: true }).click()
 await again.getByRole('button', { name: 'Calculatrice scientifique', exact: true }).click()
+await again.getByRole('button', { name: 'Systèmes d’équations', exact: true }).click()
 await again.getByLabel('Équation 1').fill('x + y = 3'); await again.getByLabel('Équation 2').fill('x − y = 1')
 await again.getByRole('button', { name: 'Résoudre' }).click()
-await again.getByRole('tab', { name: /Historique \([1-9]/ }).waitFor()
+await again.getByRole('button', { name: /Historique \([1-9]/ }).waitFor()
 assert.deepEqual(errors, [])
 console.log('E2E calculatrice scientifique : OK')
 await browser.close(); server.close()

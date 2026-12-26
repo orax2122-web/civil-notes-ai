@@ -17,7 +17,7 @@ import { OPERATIONS as ANALYSIS, type Group } from './analysis'
 import { Actions, Frac, Keys, Levels, Steps, Table, type Level } from './ui'
 
 interface Entry { id: string; at: number; equations: string[]; kind: 'linear' | 'nonlinear' | 'equation' | 'matrix' | 'analysis' | 'concrete' | 'sheet'; method: string; summary: string; data?: MatrixData | AnalysisData | ConcreteData | SheetData }
-type Section = 'systems' | 'equations' | 'matrices' | Group | 'concrete' | SheetGroup | 'tools' | 'history'
+type Section = 'systems' | 'equations' | 'matrices' | Group | 'concrete' | SheetGroup | 'home' | 'history'
 type Result = { kind: 'linear'; value: Solved } | { kind: 'nonlinear'; value: Awaited<ReturnType<typeof solveNonlinear>> }
 
 const EXAMPLES = ['2x + 3y = 12', '4x − y = 5', 'x + y + z = 6', '', '']
@@ -25,7 +25,7 @@ const num = (v: number) => v.toLocaleString('fr-FR', { maximumSignificantDigits:
 const KEYS = ['x', 'y', 'z', 't', 'u', '=', '+', '−', '×', '/', '(', ')', '^', '²', '√', 'sin(', 'cos(', 'ln(', 'e', 'π', ',']
 
 // Le brouillon survit à la fermeture du module.
-const draft = { section: 'systems' as Section, n: 2, lines: ['', '', '', '', ''], method: 'gauss' as Method, level: 2 as Level }
+const draft = { section: 'home' as Section, n: 2, lines: ['', '', '', '', ''], method: 'gauss' as Method, level: 2 as Level }
 
 interface Props {
   onClose(): void
@@ -36,6 +36,16 @@ interface Props {
 
 /** Place et taille de la fenêtre, gardées d'une ouverture à l'autre. */
 const windowState = { size: '' as '' | 'mini' | 'full', left: false, pos: null as { x: number; y: number } | null }
+
+/** Le menu, par famille. Les outils à dessin (poutres…) gardent leur propre fenêtre. */
+const TOOLS: Record<string, true> = { beam: true, continuous: true, truss: true, section: true, stats: true, graph: true, units: true }
+const MENU: [string, [string, string, string][]][] = [
+  ['Calcul', [['calculator', '🧮', 'Calculatrice'], ['systems', '🔗', 'Systèmes d’équations'], ['equations', '🟰', 'Équations'], ['matrices', '🔢', 'Matrices'], ['algebra', '✖️', 'Algèbre'], ['complex', 'ℂ', 'Nombres complexes'], ['trigonometry', '📐', 'Trigonométrie']]],
+  ['Analyse', [['derivatives', '∂', 'Dérivées'], ['integrals', '∫', 'Intégrales'], ['limits', '∞', 'Limites et séries']]],
+  ['Génie civil', [['concrete', '🏗️', 'Béton armé'], ['beam', '➖', 'Poutre'], ['continuous', '🌉', 'Poutre hyperstatique'], ['frames', '⛩️', 'Portiques'], ['truss', '🔺', 'Treillis'], ['section', '▭', 'Sections'], ['materials', '🧱', 'Résistance des matériaux'], ['hydraulics', '💧', 'Hydraulique'], ['soils', '⛰️', 'Géotechnique']]],
+  ['Données et tracés', [['proba', '🎲', 'Probabilités et suites'], ['stats', '📊', 'Statistiques'], ['graph', '📈', 'Graphiques'], ['units', '📏', 'Conversions']]],
+]
+const titleOf = (section: string) => MENU.flatMap(([, items]) => items).find(([id]) => id === section)?.[2] ?? 'Historique'
 
 export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
   const [state, setState] = useState(draft)
@@ -131,12 +141,29 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
         <button aria-label={win.size === 'full' ? 'Revenir à la fenêtre' : 'Agrandir'} title="Agrandir" onClick={() => place({ size: win.size === 'full' ? '' : 'full' })}>{win.size === 'full' ? '❐' : '⤢'}</button>
         <button onClick={onClose}>Fermer</button>
       </div>
-      <div className="sci-tabs" role="tablist">
-        <button onClick={onCalculator}>🧮 Calculatrice</button>
-        {([['systems', 'Systèmes d’équations'], ['equations', 'Équations'], ['matrices', 'Matrices'], ['derivatives', 'Dérivées'], ['integrals', 'Intégrales'], ['limits', 'Limites et séries'], ['algebra', 'Algèbre'], ['complex', 'Nombres complexes'], ['trigonometry', 'Trigonométrie'], ['concrete', '🏗️ Béton armé'], ['materials', 'Résistance des matériaux'], ['frames', 'Portiques'], ['hydraulics', 'Hydraulique'], ['soils', 'Géotechnique'], ['proba', 'Probabilités et suites'], ['tools', 'Autres calculs'], ['history', `Historique (${entries.length})`]] as [Section, string][]).map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={section === id} onClick={() => setSection(id)}>{label}</button>
-        ))}
-      </div>
+      {section === 'home' ? (
+        <nav aria-label="Menu de la calculatrice">
+          {MENU.map(([family, items]) => (
+            <section key={family} className="sci-family">
+              <h2>{family}</h2>
+              <div className="sci-cards">
+                {items.map(([id, icon, label]) => (
+                  <button key={id} aria-label={label} onClick={() => (id === 'calculator' ? onCalculator() : id in TOOLS ? onTool(id as ToolKind) : setSection(id as Section))}>
+                    <span aria-hidden="true">{icon}</span>{label}
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))}
+          <button className="sci-wide" onClick={() => setSection('history')}>🕘 Historique ({entries.length})</button>
+        </nav>
+      ) : (
+        <div className="sci-nav">
+          <button onClick={() => setSection('home')}>‹ Menu</button>
+          <b>{titleOf(section)}</b>
+          <button aria-pressed={section === 'history'} onClick={() => setSection('history')}>Historique ({entries.length})</button>
+        </div>
+      )}
 
       {(section === 'derivatives' || section === 'integrals' || section === 'limits' || section === 'algebra' || section === 'complex' || section === 'trigonometry') && (
         <Analysis key={section} group={section} level={state.level} setLevel={setLevel} onInsert={onInsert} onSaved={(data, l, summary) => remember('analysis', l[0], summary, l, data)} />
@@ -228,22 +255,6 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
             </div>
           )}
           {!engineAvailable() && <p><small>Ici, seuls les systèmes linéaires sont disponibles. Les systèmes non linéaires demandent l’application en ligne ou installée.</small></p>}
-        </>
-      )}
-
-      {section === 'tools' && (
-        <>
-          <p>Graphiques, statistiques, conversions, poutres, treillis et sections.</p>
-          <div className="sci-grid">
-            <button onClick={() => onTool('integral')}>∫ Intégrale et dérivée</button>
-            <button onClick={() => onTool('stats')}>📊 Statistiques</button>
-            <button onClick={() => onTool('graph')}>📈 Graphiques</button>
-            <button onClick={() => onTool('units')}>📏 Conversions</button>
-            <button onClick={() => onTool('beam')}>🏗 Poutre</button>
-            <button onClick={() => onTool('continuous')}>🌉 Hyperstatique</button>
-            <button onClick={() => onTool('truss')}>🔺 Treillis</button>
-            <button onClick={() => onTool('section')}>▭ Sections</button>
-          </div>
         </>
       )}
 

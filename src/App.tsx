@@ -667,10 +667,7 @@ export default function App() {
             {group('Calcul', <>
               <span data-stay className="contents">{command('🔬', 'Calculatrice scientifique', () => { setHome(false); setDiag(false); setSci(true) })}</span>
               {command('📏', 'Conversion', () => setTool('units'))}
-              {command('🟰', 'Équations', () => setTool('equation'))}
-              {command('🔢', 'Matrices', () => setTool('matrix'))}
               {command('📊', 'Statistiques', () => setTool('stats'))}
-              {command('∫', 'Intégrale', () => setTool('integral'))}
               {command('📈', 'Graphique', () => setTool('graph'))}
             </>)}
             {group('Structures', <>

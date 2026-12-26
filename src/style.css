@@ -192,8 +192,6 @@ footer[hidden] { display:none; }
 }
 :root[data-theme=dark] .sci-module { background:#14181f; }
 .sci-head { display:flex; align-items:center; gap:4px; position:sticky; top:0; z-index:1; background:inherit; cursor:move; touch-action:none; user-select:none; padding:6px 0; }
-.sci-module:not(.full) .sci-tabs { flex-wrap:nowrap; overflow-x:auto; padding-bottom:4px; }
-.sci-module:not(.full) .sci-tabs button { flex:none; }
 .sci-head h1 { flex:1; min-width:0; font-size:16px; margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .sci-module.full .sci-head h1 { font-size:22px; }
 .sci-tabs, .sci-row, .sci-levels, .sci-keys { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; align-items:center; }
@@ -234,3 +232,19 @@ footer[hidden] { display:none; }
 .sci-fields textarea { min-width:260px; font:16px ui-monospace, monospace; }
 .sci-fields .wide textarea { width:100%; }
 .sci-diagrams svg { width:100%; max-width:640px; height:auto; max-height:60vh; }
+
+/* Les outils à dessin se posent à côté de la feuille, qui reste utilisable. */
+.overlay.side { background:none; pointer-events:none; display:block; }
+.overlay.side .dialog { pointer-events:auto; position:absolute; right:8px; bottom:8px; width:min(520px, calc(100vw - 16px)); max-height:min(78vh, calc(100vh - 130px)); border:1px solid var(--line); box-shadow:0 8px 28px #0005; }
+@media (orientation: portrait) { .overlay.side .dialog { left:8px; width:auto; max-height:56vh; } }
+.sci-family h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:14px 0 6px; }
+.sci-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(122px,1fr)); gap:8px; }
+.sci-cards button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; min-height:78px; padding:6px; font-size:13px; line-height:1.2; }
+.sci-cards button span { font-size:24px; line-height:1; }
+.sci-wide { width:100%; min-height:48px; margin-top:16px; }
+.sci-nav { display:flex; gap:8px; align-items:center; margin:4px 0 8px; } .sci-nav b { flex:1; font-size:17px; }
+.overlay.side .pair, .overlay.side fieldset { display:flex; flex-wrap:wrap; gap:8px; }
+.overlay.side .pair label { flex:1 1 200px; min-width:0; }
+.overlay.side .pair input, .overlay.side fieldset input { min-width:0; }
+.overlay.side fieldset input { flex:1 1 92px; width:92px; }
+.overlay.side fieldset select { flex:1 1 100%; }

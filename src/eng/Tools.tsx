@@ -19,8 +19,8 @@ export function ToolDialog({ kind, onInsert, onClose }: Props) {
   const stale = () => { setResult(null); setError('') }
   const Form = { graph: GraphForm, units: UnitsForm, beam: BeamForm, equation: EquationForm, matrix: MatrixForm, stats: StatsForm, integral: IntegralForm, section: SectionForm, continuous: ContinuousForm, truss: TrussForm }[kind]
   return (
-    <div className="overlay">
-      <div className="dialog wide" role="dialog" aria-modal="true" onInput={stale}>
+    <div className="overlay side">
+      <div className="dialog wide" role="dialog" onInput={stale}>
         <Form run={run} stale={stale} />
         {error && <p className="error" role="alert">{error}</p>}
         {result?.image && <img className="preview" alt="Aperçu" src={result.image.toDataURL()} />}

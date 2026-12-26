@@ -160,3 +160,7 @@ Trois onglets sur le même formulaire que l'analyse ; calculs dans `public/moteu
 ## 0.24 : calculatrice sur la feuille
 
 Fenêtre flottante dans la zone de la page ; insertion du résultat ou de la démonstration (pages ajoutées au besoin, diagramme en image).
+
+## 0.25 : réorganisation
+
+Menu par familles dans la calculatrice ; fenêtres d'outils non bloquantes à côté de la feuille ; doublons Équations, Matrices et Intégrale retirés du ruban.
