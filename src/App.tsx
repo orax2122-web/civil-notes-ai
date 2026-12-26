@@ -9,6 +9,7 @@ import { makeBackup, restoreAssets } from './backup'
 import { ImageEditor } from './ImageEditor'
 import { Calculator } from './Calculator'
 import { SearchWindow } from './SearchWindow'
+import { PagesPanel } from './PagesPanel'
 import { Home, type HomeWallpaper } from './Home'
 import { bounds } from './geometry'
 import { THEMES } from './themes'
@@ -217,6 +218,14 @@ export default function App() {
     patchPage(target.id, { audio: [...(target.audio ?? []), recording] })
     setNotice('Enregistrement ajouté à la page.')
   }, setNotice)
+
+  // Volet des pages : ouvert de lui-même pour un document importé de plusieurs pages.
+  const isDocument = !!notebook && notebook.pageIds.length > 1 && !!lib?.pages.some((p) => p.notebookId === notebook.id && (p.pdf || p.bg))
+  const [pagesOpen, setPagesOpen] = useState(false)
+  useEffect(() => {
+    setPagesOpen(isDocument)
+    if (isDocument) setSide(false)
+  }, [notebook?.id, isDocument])
 
   if (!lib || !page || !notebook) return <Loading />
 
@@ -693,7 +702,7 @@ export default function App() {
           <button key={id} aria-pressed={ribbon === id} onClick={() => setRibbon(id)}>{label}</button>
         ))}
         {(recorder.state || (!home && !page.sheet)) && (
-          <span className="history">
+          <span className="undo-redo">
             {recorder.state && <button className="rec" aria-label="Arrêter l’enregistrement" onClick={recorder.stop}>⏹ {clock(recorder.elapsed)}</button>}
             <button aria-label="Annuler" title="Annuler" onClick={() => step('undo')}>↶</button>
             <button aria-label="Rétablir" title="Rétablir" onClick={() => step('redo')}>↷</button>
@@ -891,6 +900,10 @@ export default function App() {
             )}
           </aside>
         )}
+        {pagesOpen && !side && !home && (
+          <PagesPanel pages={notebook.pageIds.flatMap((id) => lib.pages.find((p) => p.id === id) ?? [])} current={page.id} onOpen={open} onClose={() => setPagesOpen(false)} />
+        )}
+
         <main>
           {page.sheet ? (
             <SheetView key={page.id} sheet={page.sheet} onChange={(sheet) => patchPage(page.id, { sheet })} onNotice={setNotice} />
@@ -938,6 +951,7 @@ export default function App() {
 
       <footer hidden={home}>
         <button aria-label="Page précédente" disabled={index === 0} onClick={() => open(notebook.pageIds[index - 1])}>‹</button>
+        <button aria-label="Voir toutes les pages" title="Toutes les pages" aria-pressed={pagesOpen && !side} onClick={() => { setPagesOpen(!(pagesOpen && !side)); setSide(false) }}>▤</button>
         <span data-testid="pageno">Page {index + 1} / {notebook.pageIds.length}</span>
         <button aria-label="Page suivante" disabled={index === notebook.pageIds.length - 1} onClick={() => open(notebook.pageIds[index + 1])}>›</button>
         <span className="sep" />

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getAsset } from './db'
 import { renderPage } from './export'
 import { fold, search, type Library, type Notebook, type Page } from './model'
@@ -7,21 +7,34 @@ import { fold, search, type Library, type Notebook, type Page } from './model'
 const thumbs = new Map<string, string>()
 let queue: Promise<unknown> = Promise.resolve()
 
-function Thumb({ page }: { page: Page }) {
+export function Thumb({ page }: { page: Page }) {
   const key = `${page.id}:${page.updatedAt}`
   const [url, setUrl] = useState(() => thumbs.get(key))
+  const [seen, setSeen] = useState(false)
+  const box = useRef<HTMLSpanElement>(null)
+  // Un long document n'est pas dessiné d'un coup : seulement les vignettes qui approchent de l'écran.
   useEffect(() => {
-    setUrl(thumbs.get(key))
-    if (page.sheet || thumbs.has(key)) return
+    const observer = new IntersectionObserver(([e]) => { if (e.isIntersecting) setSeen(true) }, { rootMargin: '300px' })
+    observer.observe(box.current!)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    if (thumbs.has(key)) return setUrl(thumbs.get(key))
+    if (page.sheet || !seen) return
     let gone = false
     queue = queue.then(async () => {
       if (gone) return
-      try { thumbs.set(key, (await renderPage(page, 0.3)).toDataURL('image/jpeg', 0.8)); if (!gone) setUrl(thumbs.get(key)) }
-      catch { /* vignette indisponible : la carte reste utilisable */ }
+      try {
+        const made = (await renderPage(page, 0.3)).toDataURL('image/jpeg', 0.8)
+        // Les anciennes versions de la même page ne servent plus.
+        for (const old of thumbs.keys()) if (old.startsWith(`${page.id}:`)) thumbs.delete(old)
+        thumbs.set(key, made)
+        if (!gone) setUrl(made)
+      } catch { /* vignette indisponible : la carte reste utilisable */ }
     })
     return () => { gone = true }
-  }, [key])
-  return <span className="thumb">{page.sheet ? <span aria-hidden="true">📊</span> : url && <img src={url} alt="" />}</span>
+  }, [key, seen])
+  return <span className="thumb" ref={box}>{page.sheet ? <span aria-hidden="true">📊</span> : url && <img src={url} alt="" />}</span>
 }
 
 /** « Aujourd'hui 14:05 », « Hier », sinon la date. */

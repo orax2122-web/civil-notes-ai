@@ -131,8 +131,8 @@ main { flex:1; position:relative; min-width:0; }
 /* Ruban, comme dans un traitement de texte. */
 .ribbon-tabs { display:flex; gap:2px; padding:0 8px; background:var(--panel); flex:none; overflow-x:auto; }
 .ribbon-tabs button { border:0; border-bottom:3px solid transparent; border-radius:0; background:none; min-height:36px; padding:4px 14px; flex:none; }
-.ribbon-tabs .history { display:flex; flex:none; margin-left:auto; position:sticky; right:0; background:var(--panel); }
-.ribbon-tabs .history button { font-size:20px; }
+.ribbon-tabs .undo-redo { display:flex; flex:none; margin-left:auto; position:sticky; right:0; background:var(--panel); }
+.ribbon-tabs .undo-redo button { font-size:20px; }
 .ribbon-tabs button[aria-pressed=true] { border-bottom-color:var(--accent); font-weight:700; background:none; }
 .ribbon { display:flex; align-items:stretch; flex:none; min-height:74px; overflow-x:auto; overflow-y:hidden; background:var(--panel); border-bottom:1px solid var(--line); }
 .ribbon > p { margin:auto 12px; color:var(--muted); }
@@ -285,6 +285,16 @@ footer[hidden] { display:none; }
 
 .eraser-mode { display:flex; gap:6px; }
 .eraser-mode button { flex:1; }
-.ribbon-tabs .history .rec { font-size:14px; color:#dc2626; font-weight:700; }
+.ribbon-tabs .undo-redo .rec { font-size:14px; color:#dc2626; font-weight:700; }
 .recording { display:flex; flex-direction:column; gap:4px; border-top:1px solid var(--line); padding-top:8px; }
 .recording audio { width:100%; }
+
+.pages-panel { width:170px; flex:none; display:flex; flex-direction:column; min-height:0; background:var(--panel); border-right:1px solid var(--line); }
+.pages-head { display:flex; justify-content:space-between; align-items:center; padding:6px 8px; border-bottom:1px solid var(--line); }
+.pages-list { flex:1; overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y; padding:8px; display:flex; flex-direction:column; gap:8px; }
+.pages-list button { flex:none; display:flex; flex-direction:column; gap:4px; padding:6px; touch-action:pan-y; }
+.pages-list button[aria-current=page] { border:3px solid var(--accent); background:var(--on); }
+.pages-list .thumb { height:auto; min-height:100px; }
+.pages-list img { display:block; width:100%; }
+.pages-list small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+@media (max-width:900px) { .pages-panel { width:130px; } }

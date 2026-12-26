@@ -162,6 +162,9 @@ for (const [name, offset] of [['Équerre', 100], ['Rapporteur', 80]]) {
     assert.equal(await number(), last, `suivante depuis ${tab}`)
     assert.ok(await page.getByRole('button', { name: 'Annuler', exact: true }).isVisible(), `annuler depuis ${tab}`)
   }
+  const corner = async (name) => page.getByRole('button', { name, exact: true }).boundingBox()
+  const undo = await corner('Annuler'), redo = await corner('Rétablir')
+  assert.ok(Math.abs(undo.y - redo.y) < 1 && redo.x > undo.x, 'les deux flèches sont côte à côte')
   await click('Outils'); await click('Calculatrice scientifique')
   await click('Page précédente'); assert.notEqual(await number(), last, 'précédente avec la calculatrice')
   await click('Page suivante'); assert.equal(await number(), last, 'suivante avec la calculatrice')

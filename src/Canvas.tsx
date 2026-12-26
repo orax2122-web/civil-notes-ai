@@ -157,6 +157,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   }))
 
   useEffect(() => {
+    let width = 0
     const resize = () => {
       if (!wrap.current) return // la page dessinée vient d'être remplacée (classeur)
       const d = window.devicePixelRatio || 1
@@ -164,7 +165,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         cv.width = wrap.current!.clientWidth * d
         cv.height = wrap.current!.clientHeight * d
       }
-      drawBase()
+      // Un volet qui s'ouvre ou se ferme change la largeur : la feuille se recentre.
+      const changed = width > 0 && width !== wrap.current!.clientWidth
+      width = wrap.current!.clientWidth
+      if (changed) fit()
+      else drawBase()
     }
     const o = new ResizeObserver(resize)
     o.observe(wrap.current!)

@@ -181,3 +181,7 @@ Thèmes sombres : attribut `data-palette` (`themes.ts`, `style.css`) ; « Feuill
 ## 0.31 : prise de notes
 
 Gomme partielle (`cutStroke`), copier-coller entre pages, changement de page par glissement, audio par page (`Audio.tsx`, champ `audio`).
+
+## 0.32 : volet des pages
+
+`PagesPanel.tsx` : miniatures (dessinées à l'approche de l'écran), ouvert d'office pour un document importé.

@@ -80,6 +80,7 @@ const count = +(await page.getByTestId('pageno').innerText()).split('/')[1]
 assert.ok(count >= 2, `Word paginé (${count})`)
 await page.waitForTimeout(500)
 await page.screenshot({ path: `${out}/p3-word.png` })
+await page.getByRole('button', { name: 'Menu', exact: true }).click()
 await page.getByLabel('Rechercher').fill('IPE 200')
 await page.locator('.result').first().waitFor()
 await page.getByLabel('Rechercher').fill('')
