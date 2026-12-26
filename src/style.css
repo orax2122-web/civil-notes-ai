@@ -298,3 +298,8 @@ footer[hidden] { display:none; }
 .pages-list img { display:block; width:100%; }
 .pages-list small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
 @media (max-width:900px) { .pages-panel { width:130px; } }
+
+.note-card .dots { position:absolute; top:12px; left:12px; min-width:40px; min-height:40px; padding:0; background:var(--panel); font-size:22px; font-weight:700; }
+.card-menu { display:flex; flex-direction:column; gap:8px; }
+.card-menu .sci-row { flex-wrap:wrap; }
+.card-menu button.danger { color:#dc2626; }

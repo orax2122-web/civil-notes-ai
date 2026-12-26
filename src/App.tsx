@@ -828,7 +828,11 @@ export default function App() {
 
       <div className="body">
         {home && (
-          <Home library={lib} wallpaper={homeWallpaper} beside={side && tab === 'file'} onClose={() => setHome(false)}
+          <Home library={lib} onDelete={deleteNotebook}
+            onRename={(n) => ask('Renommer le cahier', n.name, (name) => patchNotebook(n.id, { name }))}
+            onFolder={(n, folderId) => patchNotebook(n.id, { folderId })}
+            onReorder={(ids) => mutate((l) => ({ ...l, notebooks: l.notebooks.map((n) => (ids.includes(n.id) ? { ...n, order: ids.indexOf(n.id) } : n)) }))}
+            wallpaper={homeWallpaper} beside={side && tab === 'file'} onClose={() => setHome(false)}
             onOpen={(id) => { open(id); setHome(false) }}
             onNew={() => addNotebook(null, () => setHome(false))}
             onImport={() => { setHome(false); officeInput.current!.click() }}

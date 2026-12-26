@@ -357,6 +357,27 @@ if (process.env.SHOTS) {
   await click('Ajuster à l\'écran')
   await page.screenshot({ path: `${process.env.SHOTS}/portrait.png` })
 }
+// « Mes notes » : les trois points déplacent, renomment et suppriment un cahier.
+{
+  await click('Mes notes')
+  const names = () => page.getByTestId('all-notes').locator('.open b').allTextContents()
+  const start = await names()
+  const last = start.at(-1)
+  const options = () => page.getByTestId('all-notes').getByRole('button', { name: `Options : ${last}` }).click()
+  await options(); await click('⏮ Au début')
+  assert.deepEqual(await names(), [last, ...start.slice(0, -1)], 'au début')
+  await click('Après ▶'); assert.equal((await names())[1], last, 'après')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/points.png` })
+  await click('Terminé')
+  await click('＋ Nouvelle note'); await page.getByRole('dialog').getByRole('textbox').fill('À jeter'); await click('OK')
+  await click('Mes notes')
+  await page.getByTestId('all-notes').getByRole('button', { name: 'Options : À jeter' }).click()
+  await click('🗑 Supprimer'); await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click()
+  await page.waitForTimeout(300)
+  assert.ok(!(await names()).includes('À jeter'), 'supprimé')
+  await click('Reprendre')
+}
+
 assert.deepEqual(errors, [])
 console.log('E2E : OK')
 await browser.close(); server.close()

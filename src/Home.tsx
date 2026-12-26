@@ -74,25 +74,46 @@ function useBackdrop(wallpaper?: HomeWallpaper | null) {
   return { backgroundImage: `linear-gradient(${veil}, ${veil}), url("${url}")` }
 }
 
-interface Props { library: Library; beside: boolean; onOpen(pageId: string): void; onNew(): void; onImport(): void; onFavorite(n: Notebook): void; onClose(): void; wallpaper?: HomeWallpaper | null }
+type Sort = 'date' | 'nom' | 'ordre'
 
-export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onClose, wallpaper }: Props) {
+interface Props { library: Library; beside: boolean; onOpen(pageId: string): void; onNew(): void; onImport(): void; onFavorite(n: Notebook): void; onClose(): void; wallpaper?: HomeWallpaper | null
+  onRename(n: Notebook): void; onDelete(n: Notebook): void; onFolder(n: Notebook, folderId: string | null): void
+  /** Nouvel ordre choisi à la main : les identifiants des cahiers. */
+  onReorder(ids: string[]): void }
+
+export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onClose, wallpaper, onRename, onDelete, onFolder, onReorder }: Props) {
   const backdrop = useBackdrop(wallpaper)
   const [query, setQuery] = useState('')
-  const [byName, setByName] = useState(false)
+  const [sort, setSort] = useState<Sort>(() => (localStorage.getItem('cn:sort') as Sort) || 'date')
+  const [menu, setMenu] = useState<string | null>(null)
+  const choose = (s: Sort) => { setSort(s); try { localStorage.setItem('cn:sort', s) } catch { /* facultatif */ } }
   const all = notes(library)
   const word = fold(query.trim())
   const found = new Set(search(library, query).map((r) => r.notebook.id))
   const listed = (word ? all.filter((n) => found.has(n.notebook.id)) : all).slice()
-  if (byName) listed.sort((a, b) => a.notebook.name.localeCompare(b.notebook.name, 'fr'))
+  if (sort === 'nom') listed.sort((a, b) => a.notebook.name.localeCompare(b.notebook.name, 'fr'))
+  // Un cahier créé depuis le dernier rangement passe en tête.
+  if (sort === 'ordre') listed.sort((a, b) => (a.notebook.order ?? -1) - (b.notebook.order ?? -1))
+  const chosen = all.find((n) => n.notebook.id === menu)?.notebook
+  const folderName = (id: string | null) => library.folders.find((f) => f.id === id)?.name
+
+  /** Déplace un cahier dans la liste affichée ; ce rangement devient le tri « mon ordre ». */
+  function move(id: string, to: (from: number) => number) {
+    const ids = listed.map((n) => n.notebook.id), from = ids.indexOf(id)
+    ids.splice(from, 1)
+    ids.splice(Math.max(0, Math.min(ids.length, to(from))), 0, id)
+    onReorder(ids)
+    choose('ordre')
+  }
 
   const card = (n: (typeof all)[number]) => (
     <div className="note-card" key={n.notebook.id}>
       <button className="open" onClick={() => onOpen(n.page.id)}>
         <Thumb page={n.cover} />
         <b>{n.notebook.name}</b>
-        <small>{when(n.at)} · {n.count} page{n.count > 1 ? 's' : ''}</small>
+        <small>{when(n.at)} · {n.count} page{n.count > 1 ? 's' : ''}{folderName(n.notebook.folderId) ? ` · 📁 ${folderName(n.notebook.folderId)}` : ''}</small>
       </button>
+      <button className="dots" aria-label={`Options : ${n.notebook.name}`} title="Déplacer, renommer, supprimer" onClick={() => setMenu(n.notebook.id)}>⋮</button>
       <button className="star" aria-label={`Favori : ${n.notebook.name}`} aria-pressed={n.notebook.favorite} onClick={() => onFavorite(n.notebook)}>{n.notebook.favorite ? '★' : '☆'}</button>
     </div>
   )
@@ -114,9 +135,39 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
       )}
       <div className="home-title">
         <h2>{word ? `${listed.length} résultat(s)` : `Toutes mes notes (${all.length})`}</h2>
-        <button onClick={() => setByName(!byName)}>Trier : {byName ? 'nom' : 'date'}</button>
+        <button onClick={() => choose(sort === 'date' ? 'nom' : sort === 'nom' ? 'ordre' : 'date')}>Trier : {sort === 'ordre' ? 'mon ordre' : sort}</button>
       </div>
       <div className="grid" data-testid="all-notes">{listed.map(card)}</div>
+      {chosen && (
+        <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) setMenu(null) }}>
+          <div className="dialog card-menu" role="dialog" aria-modal="true" aria-label={`Options de ${chosen.name}`}>
+            <h2>{chosen.name}</h2>
+            {!word && (
+              <>
+                <b>Déplacer</b>
+                <div className="sci-row">
+                  <button onClick={() => move(chosen.id, () => 0)}>⏮ Au début</button>
+                  <button onClick={() => move(chosen.id, (i) => i - 1)}>◀ Avant</button>
+                  <button onClick={() => move(chosen.id, (i) => i + 1)}>Après ▶</button>
+                  <button onClick={() => move(chosen.id, () => listed.length)}>À la fin ⏭</button>
+                </div>
+                <small>Place {listed.findIndex((n) => n.notebook.id === chosen.id) + 1} sur {listed.length} dans « Toutes mes notes »</small>
+              </>
+            )}
+            {library.folders.length > 0 && (
+              <label>Ranger dans un dossier
+                <select value={chosen.folderId ?? ''} onChange={(e) => onFolder(chosen, e.target.value || null)}>
+                  <option value="">(aucun)</option>
+                  {library.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </select>
+              </label>
+            )}
+            <button onClick={() => { setMenu(null); onRename(chosen) }}>✏️ Renommer</button>
+            <button className="danger" onClick={() => { setMenu(null); onDelete(chosen) }}>🗑 Supprimer</button>
+            <button className="primary" onClick={() => setMenu(null)}>Terminé</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

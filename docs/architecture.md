@@ -185,3 +185,7 @@ Gomme partielle (`cutStroke`), copier-coller entre pages, changement de page par
 ## 0.32 : volet des pages
 
 `PagesPanel.tsx` : miniatures (dessinées à l'approche de l'écran), ouvert d'office pour un document importé.
+
+## 0.33 : menu ⋮ des cartes
+
+Rangement manuel (`Notebook.order`, tri « mon ordre »), dossier, renommage et suppression depuis « Mes notes ».

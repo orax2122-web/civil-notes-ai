@@ -53,6 +53,8 @@ export interface Folder { id: string; name: string; parentId: string | null; upd
 export interface Notebook {
   id: string; name: string; folderId: string | null; favorite: boolean
   pageIds: string[]; updatedAt: number
+  /** Place choisie à la main sur « Mes notes ». */
+  order?: number
 }
 export interface Page {
   id: string; notebookId: string; title: string; favorite: boolean
