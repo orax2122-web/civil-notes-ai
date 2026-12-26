@@ -25,6 +25,7 @@ function parseSide(source: string, seen: string[]): Linear {
   function base(): Linear {
     const t = tokens[i++] ?? fail()
     if (/^[\d.]/.test(t)) return constant(fromDecimal(t))
+    if (t === 'e') throw new NotLinear('La constante e n’est pas une inconnue.')
     if (/^[A-Za-z]/.test(t)) {
       if (!seen.includes(t)) seen.push(t)
       return { c: new Map([[t, ONE]]), k: ZERO }

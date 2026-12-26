@@ -136,3 +136,7 @@ Page séparée `essai-moteur/`. `scripts/fetch-engine.mjs` prépare `dist/pyodid
 `src/sci/` : systèmes de 2 à 5 inconnues. Linéaires résolus en TypeScript avec des fractions exactes (six méthodes, démonstration, vérification) ; non linéaires par Newton-Raphson amorti dans le moteur Python (`public/moteur/`). Historique dans la table `history` (base version 3), inclus dans la copie de secours.
 
 0.18.1 : l'historique passe dans la base `civil-notes-sci` ; la base des notes est ouverte dans sa version actuelle, sans mise à niveau (l'écran « Chargement… » pouvait rester bloqué).
+
+## 0.19 : équations et matrices
+
+Un seul bouton « Calculatrice scientifique » (la petite calculatrice est dans le module). Équations à une inconnue dans le moteur (`equation.py`). Matrices en fractions exactes (`matrix.ts`) ; valeurs propres et QR dans le moteur (`matrix.py`).

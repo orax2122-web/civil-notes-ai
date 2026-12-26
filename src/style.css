@@ -206,3 +206,9 @@ footer[hidden] { display:none; }
 .sci-history { list-style:none; padding:0; }
 .sci-history li { display:flex; gap:8px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px; margin:8px 0; }
 .sci-history li > div { flex:1; min-width:0; overflow-wrap:anywhere; } .sci-history small { color:var(--muted); }
+
+.sci-matrix { border:1px solid var(--line); border-radius:12px; margin:8px 0; overflow-x:auto; }
+.sci-matrix legend select { min-height:40px; }
+.sci-matrix > div { display:grid; gap:6px; width:max-content; }
+.sci-matrix input { width:100%; min-height:44px; font-size:18px; text-align:center; }
+.sci-bound { display:flex; gap:6px; align-items:center; } .sci-bound input { width:76px; }

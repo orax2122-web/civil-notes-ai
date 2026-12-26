@@ -6,7 +6,7 @@ from sympy.parsing.sympy_parser import parse_expr, standard_transformations, imp
 
 TRANSFORMS = standard_transformations + (implicit_multiplication_application, convert_xor)
 FUNCTIONS = {n: getattr(sp, n) for n in ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh', 'exp', 'sqrt', 'pi']}
-FUNCTIONS.update(ln=sp.log, log=lambda x: sp.log(x, 10), abs=sp.Abs)
+FUNCTIONS.update(ln=sp.log, log=lambda x: sp.log(x, 10), abs=sp.Abs, e=sp.E)
 
 
 def solve_system(equations, variables, guess=None, starts=80, iterations=60):

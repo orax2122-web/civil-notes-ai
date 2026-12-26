@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { METHODS, solveLinear, type Method } from '../src/sci/linear'
 import { NotLinear, parseSystem } from '../src/sci/parse'
 import { prepare } from '../src/sci/nonlinear'
+import { prepareEquation } from '../src/sci/equation'
+import { compute, parseMatrix } from '../src/sci/matrix'
 
 const values = (lines: string[], m: Method = 'gauss') => Object.fromEntries(solveLinear(lines, m).values.map((v) => [v.name, v.exact]))
 const five = ['x+y+z+t+u=15', '2x−y+z=3', 'x+3y−t=3', 'z+t+2u=17', '3x−u=−2']
@@ -47,5 +49,36 @@ describe('systèmes linéaires', () => {
     expect(prepare(['sin(x) + 2xy = 0', 'exp(y) = x']).variables).toEqual(['x', 'y'])
     expect(() => prepare(['x.__class__ = 1'])).toThrow('non accepté')
     expect(() => prepare(['x^2 = 4', 'x = 2'])).toThrow('il en faut autant')
+  })
+})
+
+describe('matrices exactes', () => {
+  const m = (t: string) => parseMatrix(t.split(';').map((r) => r.trim().split(' ')), 'A')
+  const A = m('2 1 0; 1 2 1; 0 1 2')
+  it('calcule et vérifie', () => {
+    expect(compute('det', A).summary).toBe('det(A) = 4')
+    expect(compute('det', m('1/2 1; 3 4')).summary).toBe('det(A) = −1')
+    expect(compute('rank', m('1 2 3; 2 4 6; 1 0 1')).summary).toBe('rang(A) = 2')
+    expect(compute('inverse', A).matrices[0].rows[0]).toEqual(['3/4', '−1/2', '1/4'])
+    expect(compute('inverse', m('1 2; 2 4')).summary).toContain('pas inversible')
+    for (const op of ['inverse', 'adjugate', 'lu'] as const) expect(compute(op, m('0 2 1; 1 1 0; 2 0 3')).checks.every((c) => c.endsWith('✓'))).toBe(true)
+    expect(compute('mul', m('1 2; 3 4'), m('5 6; 7 8')).matrices[0].rows).toEqual([['19', '22'], ['43', '50']])
+    expect(compute('add', m('1 2'), m('−1 0,5')).matrices[0].rows).toEqual([['0', '5/2']])
+    expect(compute('transpose', m('1 2 3')).matrices[0].rows).toEqual([['1'], ['2'], ['3']])
+    expect(compute('solve', m('2 0; 0 0'), m('4; 0')).summary).toContain('Infinité')
+  })
+  it('refuse les dimensions et les cases non valides', () => {
+    expect(() => compute('det', m('1 2'))).toThrow('carrée')
+    expect(() => compute('mul', m('1 2'), m('1 2'))).toThrow('colonnes')
+    expect(() => parseMatrix([['x']], 'A')).toThrow('n’est pas un nombre')
+  })
+})
+
+describe('équations', () => {
+  it('reconnaît l’inconnue, sans prendre e ni i pour des inconnues', () => {
+    expect(prepareEquation('e^x = 2').variable).toBe('x')
+    expect(prepareEquation('z^2 + i = 0').variable).toBe('z')
+    expect(() => prepareEquation('x + y = 2')).toThrow('Plusieurs inconnues')
+    expect(prepare(['e^x + y = 2', 'x = y']).variables).toEqual(['x', 'y'])
   })
 })

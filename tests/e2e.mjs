@@ -180,7 +180,7 @@ await saveAs('copy'); await click('Enregistrer')
 await page.getByText('Copie créée').waitFor()
 
 // Calculatrice
-await openTab('Outils'); await page.locator('.ribbon').getByRole('button', { name: 'Calculatrice', exact: true }).click()
+await openTab('Outils'); await page.locator('.ribbon').getByRole('button', { name: 'Calculatrice scientifique' }).click(); await page.getByRole('button', { name: '🧮 Calculatrice' }).click()
 for (const k of ['sin', '3', '0', ')', '×', '1', '2', '=']) await page.locator('.keys').getByRole('button', { name: k, exact: true }).click()
 assert.equal(await page.getByTestId('calc-result').innerText(), '= 6')
 await click('Insérer dans la page')

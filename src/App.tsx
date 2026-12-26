@@ -620,7 +620,6 @@ export default function App() {
           <>
             {group('Calcul', <>
               <span data-stay className="contents">{command('🔬', 'Calculatrice scientifique', () => { setHome(false); setSci(true) })}</span>
-              {command('🧮', 'Calculatrice', () => setCalc(true))}
               {command('📏', 'Conversion', () => setTool('units'))}
               {command('🟰', 'Équations', () => setTool('equation'))}
               {command('🔢', 'Matrices', () => setTool('matrix'))}
@@ -745,7 +744,7 @@ export default function App() {
           </aside>
         )}
         {sci && (
-          <SciModule onClose={() => setSci(false)} onTool={setTool} onCalculator={() => setCalc(true)}
+          <SciModule onClose={() => setSci(false)} onTool={setTool} onCalculator={() => { setSci(false); setCalc(true) }}
             onInsert={page.sheet ? undefined : (text) => { insertText(text); setSci(false) }} />
         )}
         <main>

@@ -4,7 +4,7 @@ import { clean } from './parse'
 const FUNCTIONS = ['asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh', 'sin', 'cos', 'tan', 'sqrt', 'exp', 'log', 'ln', 'abs', 'pi']
 
 /** Contrôle l'écriture et reconnaît les inconnues avant d'envoyer au moteur. */
-export function prepare(lines: string[]) {
+export function check(lines: string[], constants: string[]) {
   const variables: string[] = []
   const equations = lines.map((line, i) => {
     const s = clean(line).trim()
@@ -18,12 +18,17 @@ export function prepare(lines: string[]) {
         const f = FUNCTIONS.find((name) => rest.startsWith(name))
         if (f) { rest = rest.slice(f.length); continue }
         const v = rest.match(/^[A-Za-z]\d*/)![0]
-        if (!variables.includes(v)) variables.push(v)
+        if (!variables.includes(v) && !constants.includes(v)) variables.push(v)
         rest = rest.slice(v.length)
       }
     }
     return s
   })
+  return { equations, variables }
+}
+
+export function prepare(lines: string[]) {
+  const { equations, variables } = check(lines, ['e'])
   if (!variables.length) throw new Error('Aucune inconnue trouvée.')
   if (variables.length > 5) throw new Error(`Trop d’inconnues (${variables.join(', ')}) : 5 au maximum.`)
   if (variables.length !== equations.length) throw new Error(`${equations.length} équations pour ${variables.length} inconnue(s) : il en faut autant.`)

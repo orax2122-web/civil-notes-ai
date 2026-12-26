@@ -11,7 +11,7 @@ function stop(message: string) {
   waiting.clear()
 }
 
-export function ask<T>(type: 'nonlinear', payload?: unknown): Promise<T> {
+export function ask<T>(type: 'nonlinear' | 'equation' | 'matrix', payload?: unknown): Promise<T> {
   if (!engineAvailable()) return Promise.reject(new Error('Le moteur de calcul avancé ne fonctionne que dans l’application en ligne ou installée.'))
   if (!worker) {
     worker = new Worker(new URL('moteur/worker.js', location.href), { type: 'module' })

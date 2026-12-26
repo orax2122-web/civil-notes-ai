@@ -46,7 +46,7 @@ const factor = (x: Rat) => (x.d === 1n && x.n >= 0n ? text(x) : `(${text(x)})`)
 const combine = (i: number, k: Rat, p: number) => `${L(i)} ← ${L(i)} ${k.n < 0n ? '+' : '−'} ${factor(k.n < 0n ? neg(k) : k)}·${L(p)}`
 
 /** Élimination avec pivots ; `full` = forme réduite (Gauss-Jordan). */
-function reduce(source: Rat[][], names: string[], full: boolean, asEquations: boolean) {
+export function reduce(source: Rat[][], names: string[], full: boolean, asEquations: boolean) {
   const m = source.map((r) => [...r]), steps: Step[] = [], pivots: number[] = []
   const show = (title: string): Step => (asEquations ? { title, lines: m.map((r, i) => `(E${i + 1})  ${row(r, names)}`) } : { title, matrix: table(m) })
   const tag = (s: string) => (asEquations ? s.replace(/L(\d)/g, 'E$1') : s)

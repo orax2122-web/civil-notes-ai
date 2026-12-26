@@ -3,13 +3,15 @@ import { allHistory, deleteHistory, putHistory } from '../db'
 import { uid } from '../model'
 import type { ToolKind } from '../eng/Tools'
 import { engineAvailable } from './engine'
-import { METHODS, solveLinear, type Method, type Solved, type Step } from './linear'
+import { METHODS, solveLinear, type Method, type Solved } from './linear'
 import { solveNonlinear } from './nonlinear'
 import { NotLinear } from './parse'
+import { Equations, equationDraft } from './Equations'
+import { Matrices, matrixDraft, type MatrixData } from './Matrices'
+import { Actions, Frac, Keys, Levels, Steps, Table, type Level } from './ui'
 
-interface Entry { id: string; at: number; equations: string[]; kind: 'linear' | 'nonlinear'; method: string; summary: string }
-type Section = 'systems' | 'tools' | 'history'
-type Level = 1 | 2 | 3
+interface Entry { id: string; at: number; equations: string[]; kind: 'linear' | 'nonlinear' | 'equation' | 'matrix'; method: string; summary: string; data?: MatrixData }
+type Section = 'systems' | 'equations' | 'matrices' | 'tools' | 'history'
 type Result = { kind: 'linear'; value: Solved } | { kind: 'nonlinear'; value: Awaited<ReturnType<typeof solveNonlinear>> }
 
 const EXAMPLES = ['2x + 3y = 12', '4x − y = 5', 'x + y + z = 6', '', '']
@@ -17,25 +19,7 @@ const num = (v: number) => v.toLocaleString('fr-FR', { maximumSignificantDigits:
 const KEYS = ['x', 'y', 'z', 't', 'u', '=', '+', '−', '×', '/', '(', ')', '^', '²', '√', 'sin(', 'cos(', 'ln(', 'e', 'π', ',']
 
 // Le brouillon survit à la fermeture du module.
-const draft = { n: 2, lines: ['', '', '', '', ''], method: 'gauss' as Method, level: 2 as Level }
-
-/** Fraction affichée l'une au-dessus de l'autre quand la valeur est un simple quotient. */
-export function Frac({ value }: { value: string }) {
-  const m = value.match(/^(−?)(\d+)\/(\d+)$/)
-  return m ? <span className="frac-wrap">{m[1]}<span className="frac"><span>{m[2]}</span><span>{m[3]}</span></span></span> : <>{value}</>
-}
-
-function StepView({ step, i }: { step: Step; i: number }) {
-  return (
-    <li>
-      <b>{i + 1}. {step.title}</b>
-      {step.matrix && (
-        <div className="matrix"><table><tbody>{step.matrix.map((r, k) => <tr key={k}>{r.map((v, j) => <td key={j}><Frac value={v} /></td>)}</tr>)}</tbody></table></div>
-      )}
-      {step.lines?.map((l, k) => <div key={k}>{l}</div>)}
-    </li>
-  )
-}
+const draft = { section: 'systems' as Section, n: 2, lines: ['', '', '', '', ''], method: 'gauss' as Method, level: 2 as Level }
 
 interface Props {
   onClose(): void
@@ -45,10 +29,12 @@ interface Props {
 }
 
 export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
-  const [section, setSection] = useState<Section>('systems')
   const [state, setState] = useState(draft)
   const update = (patch: Partial<typeof draft>) => { Object.assign(draft, patch); setState({ ...draft }) }
+  const section = state.section, setSection = (s: Section) => update({ section: s })
+  const setLevel = (level: Level) => update({ level })
   const [result, setResult] = useState<Result | null>(null)
+  const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [entries, setEntries] = useState<Entry[]>([])
@@ -60,9 +46,19 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
   const lines = state.lines.slice(0, state.n)
   const edit = (i: number, value: string) => { update({ lines: state.lines.map((l, k) => (k === i ? value : l)) }); setResult(null); setError('') }
 
-  async function remember(kind: Entry['kind'], method: string, summary: string) {
-    const same = entries.find((e) => e.method === method && e.equations.join('\n') === lines.join('\n'))
-    await putHistory({ id: same?.id ?? uid(), at: Date.now(), equations: lines, kind, method, summary } satisfies Entry).then(refresh, () => {})
+  async function remember(kind: Entry['kind'], method: string, summary: string, equations = lines, data?: MatrixData) {
+    const all = await allHistory<Entry>().catch(() => [] as Entry[])
+    const same = all.find((e) => e.kind === kind && e.method === method && e.equations.join('\n') === equations.join('\n'))
+    await putHistory({ id: same?.id ?? uid(), at: Date.now(), equations, kind, method, summary, data } satisfies Entry).then(refresh, () => {})
+  }
+
+  function reuse(e: Entry) {
+    if (e.kind === 'equation') { equationDraft.equation = e.equations[0]; setSection('equations') }
+    else if (e.kind === 'matrix' && e.data) { Object.assign(matrixDraft, e.data); setSection('matrices') }
+    else {
+      update({ section: 'systems', n: Math.min(5, Math.max(2, e.equations.length)), lines: [...e.equations, '', '', '', '', ''].slice(0, 5), method: (Object.keys(METHODS) as Method[]).find((k) => METHODS[k] === e.method) ?? state.method })
+      setResult(null); setError('')
+    }
   }
 
   async function solve() {
@@ -88,7 +84,6 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
     ? [...lines, '', result.value.summary, ...result.value.values.map((v) => `${v.name} = ${v.exact}${v.approx ? ` ≈ ${v.approx}` : ''}`)].join('\n')
     : [...lines, '', 'Solutions numériques (approchées) :', ...result.value.solutions.map((s) => result.value.variables.map((v, i) => `${v} ≈ ${num(s.x[i])}`).join(' ; '))].join('\n')
 
-  const press = (k: string) => edit(focus, state.lines[focus] + k)
 
   return (
     <div className="sci-module" data-testid="sci">
@@ -97,10 +92,14 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
         <button onClick={onClose}>Fermer</button>
       </div>
       <div className="sci-tabs" role="tablist">
-        {([['systems', 'Systèmes d’équations'], ['tools', 'Autres calculs'], ['history', `Historique (${entries.length})`]] as [Section, string][]).map(([id, label]) => (
+        <button onClick={onCalculator}>🧮 Calculatrice</button>
+        {([['systems', 'Systèmes d’équations'], ['equations', 'Équations'], ['matrices', 'Matrices'], ['tools', 'Autres calculs'], ['history', `Historique (${entries.length})`]] as [Section, string][]).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={section === id} onClick={() => setSection(id)}>{label}</button>
         ))}
       </div>
+
+      {section === 'equations' && <Equations level={state.level} setLevel={setLevel} onInsert={onInsert} onSaved={(q, summary) => remember('equation', 'Équation', summary, [q])} />}
+      {section === 'matrices' && <Matrices level={state.level} setLevel={setLevel} onInsert={onInsert} onSaved={(data, l, summary) => remember('matrix', l[0], summary, l, data)} />}
 
       {section === 'systems' && (
         <>
@@ -122,10 +121,7 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
                 value={l} onFocus={() => setFocus(i)} onChange={(e) => edit(i, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && solve()} />
             </label>
           ))}
-          <div className="sci-keys" aria-label="Clavier mathématique">
-            {KEYS.map((k) => <button key={k} onPointerDown={(e) => e.preventDefault()} onClick={() => press(k === '√' ? 'sqrt(' : k === 'π' ? 'pi' : k)}>{k}</button>)}
-            <button aria-label="Effacer un caractère" onPointerDown={(e) => e.preventDefault()} onClick={() => edit(focus, state.lines[focus].slice(0, -1))}>⌫</button>
-          </div>
+          <Keys keys={KEYS} onPress={(k) => edit(focus, draft.lines[focus] + k)} onErase={() => edit(focus, draft.lines[focus].slice(0, -1))} />
           <div className="sci-row">
             <button className="primary" disabled={!!busy} onClick={solve}>Résoudre</button>
             <button onClick={() => { update({ lines: ['', '', '', '', ''] }); setResult(null); setError('') }}>Tout effacer</button>
@@ -135,11 +131,7 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
 
           {result && (
             <div className="sci-result" data-testid="sci-result">
-              <div className="sci-levels" role="group" aria-label="Niveau de détail">
-                {([[1, 'Résultat'], [2, 'Méthode'], [3, 'Démonstration complète']] as [Level, string][]).map(([n, label]) => (
-                  <button key={n} aria-pressed={state.level === n} onClick={() => update({ level: n })}>{label}</button>
-                ))}
-              </div>
+              <Levels level={state.level} onChange={setLevel} />
               {result.kind === 'linear' ? (
                 <>
                   <h2>{result.value.summary}</h2>
@@ -151,7 +143,7 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
                   {state.level === 3 && (
                     <>
                       <h3>Démonstration</h3>
-                      <ol className="sci-steps">{result.value.steps.map((s, i) => <StepView key={i} step={s} i={i} />)}</ol>
+                      <Steps steps={result.value.steps} />
                       {result.value.checks.length > 0 && <><h3>Vérification</h3>{result.value.checks.map((c) => <div key={c}>{c}</div>)}</>}
                     </>
                   )}
@@ -169,7 +161,7 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
                       <h3>Système F(X) = 0</h3>
                       {result.value.equations.map((e, i) => <div key={i}>{e}</div>)}
                       <h3>Matrice jacobienne</h3>
-                      <div className="matrix"><table><tbody>{result.value.jacobian.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{v}</td>)}</tr>)}</tbody></table></div>
+                      <Table rows={result.value.jacobian} />
                       {result.value.solutions.map((s, k) => (
                         <div key={k}>
                           <h3>Itérations vers la solution {k + 1}</h3>
@@ -184,10 +176,8 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
                   )}
                 </>
               )}
-              <div className="sci-row">
-                <button onClick={() => navigator.clipboard.writeText(answer()).then(() => setBusy('Résultat copié.'), () => setError('Copie impossible ici.'))}>Copier le résultat</button>
-                {onInsert && <button onClick={() => onInsert(answer())}>Insérer dans la page</button>}
-              </div>
+              <Actions text={answer} onInsert={onInsert} onNotice={setNotice} />
+              {notice && <p role="status">{notice}</p>}
             </div>
           )}
           {!engineAvailable() && <p><small>Ici, seuls les systèmes linéaires sont disponibles. Les systèmes non linéaires demandent l’application en ligne ou installée.</small></p>}
@@ -196,11 +186,8 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
 
       {section === 'tools' && (
         <>
-          <p>Outils déjà présents dans l’application. Les modules détaillés (dérivées symboliques, algèbre, complexes…) viendront aux étapes suivantes.</p>
+          <p>Outils déjà présents dans l’application. Les modules détaillés (dérivées symboliques, algèbre, trigonométrie…) viendront aux étapes suivantes.</p>
           <div className="sci-grid">
-            <button onClick={onCalculator}>🧮 Calculatrice</button>
-            <button onClick={() => onTool('equation')}>🟰 Équations</button>
-            <button onClick={() => onTool('matrix')}>🔢 Matrices</button>
             <button onClick={() => onTool('integral')}>∫ Intégrale et dérivée</button>
             <button onClick={() => onTool('stats')}>📊 Statistiques</button>
             <button onClick={() => onTool('graph')}>📈 Graphiques</button>
@@ -219,10 +206,7 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
             {entries.map((e) => (
               <li key={e.id}>
                 <div>{e.equations.map((q, i) => <div key={i}>{q}</div>)}<b>{e.summary}</b><small> {e.method} · {new Date(e.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</small></div>
-                <button onClick={() => {
-                  update({ n: Math.min(5, Math.max(2, e.equations.length)), lines: [...e.equations, '', '', '', '', ''].slice(0, 5), method: (Object.keys(METHODS) as Method[]).find((k) => METHODS[k] === e.method) ?? state.method })
-                  setResult(null); setError(''); setSection('systems')
-                }}>Reprendre</button>
+                <button onClick={() => reuse(e)}>Reprendre</button>
                 <button aria-label="Supprimer ce calcul" onClick={() => deleteHistory(e.id).then(refresh)}>🗑</button>
               </li>
             ))}
