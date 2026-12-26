@@ -98,3 +98,7 @@ Trigonométrie (DEG, RAD, GRAD), hyperboliques, puissances et racines, factoriel
 - `eng/structures.ts` : sections, poutres continues (méthode des rigidités), treillis plan articulé.
 - Écriture : contour des traits mis en cache, points prévus pendant le tracé, lissage réduit.
 - Installation : `public/sw.js` met tous les fichiers en réserve ; inactif dans la page claude.ai.
+
+## 0.9 : capture
+
+Outil ✂️ : zone ou page entière en PNG ; enregistrer, copier ou coller dans le cahier. Capture le contenu des pages seulement, pas l'écran de la tablette.

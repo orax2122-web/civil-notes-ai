@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Canvas, type CanvasHandle, type Settings, type Tool } from './Canvas'
+import { Canvas, type Area, type CanvasHandle, type Settings, type Tool } from './Canvas'
 import { diff, load, write } from './db'
 import { DEFAULT_PAPER, MM, TEMPLATES, mergeLibrary, newPage, parseBackup, search, uid, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
 import { saveFile } from './files'
-import { exportPdf, pngBytes } from './export'
+import { capture, exportPdf, pngBytes } from './export'
 import { addAsset, preparePhoto, readPdf } from './assets'
 import { makeBackup, restoreAssets } from './backup'
 import { ImageEditor } from './ImageEditor'
@@ -22,7 +22,7 @@ const COLORS = ['#111827', '#1d4ed8', '#dc2626', '#15803d', '#7c3aed', '#facc15'
 const TOOLS: [Tool, string, string][] = [
   ['ball', '🖊', 'Stylo'], ['fountain', '✒️', 'Stylo plume'], ['pencil', '✏️', 'Crayon'], ['highlighter', '🖍', 'Surligneur'],
   ['eraser', '🧽', 'Gomme'], ['lasso', '➰', 'Sélection'], ['line', '╱', 'Droite'], ['rect', '▭', 'Rectangle'], ['ellipse', '◯', 'Ellipse'],
-  ['text', 'T', 'Texte'], ['comment', '💬', 'Commentaire'], ['hand', '✋', 'Déplacer la page'],
+  ['text', 'T', 'Texte'], ['comment', '💬', 'Commentaire'], ['hand', '✋', 'Déplacer la page'], ['capture', '✂️', 'Capture de zone'],
 ]
 const SIZES: [number, string][] = [[1.5, 'Très fin'], [2.5, 'Fin'], [4, 'Moyen'], [7, 'Épais']]
 const FORMATS: Record<string, [number, number]> = { A5: [148, 210], A4: [210, 297], A3: [297, 420], Lettre: [216, 279] }
@@ -32,6 +32,7 @@ type Dialog =
   | { kind: 'confirm'; title: string; ok(): void }
   | { kind: 'paper' }
   | { kind: 'saveas' }
+  | { kind: 'capture'; image: HTMLCanvasElement; url: string; whole?: boolean }
   | { kind: 'sheetmode'; name: string; choose(mode: 'pdf' | 'table' | null): void }
   | { kind: 'comment'; at: [number, number]; old?: Element }
   | { kind: 'pdftext'; text: string; title?: string }
@@ -313,7 +314,7 @@ export default function App() {
     if (r.image) {
       const blob = await new Promise<Blob>((ok) => r.image!.toBlob((b) => ok(b!), 'image/png'))
       const asset = await addAsset(`${r.name}.png`, 'image/png', await blob.arrayBuffer())
-      const k = Math.min((W * 0.85) / r.image.width, (H * 0.85) / r.image.height)
+      const k = Math.min(r.maxScale ?? Infinity, (W * 0.85) / r.image.width, (H * 0.85) / r.image.height)
       w = r.image.width * k; h = r.image.height * k
     added.push({ id: uid(), type: 'image', color: '', size: 0, asset: asset.id, x: (W - w) / 2, y: 0, w, h, rotate: 0, crop: { l: 0, t: 0, r: 0, b: 0 }, brightness: 1 })
     }
@@ -339,6 +340,29 @@ export default function App() {
     }
     setTool(null)
     setNotice(note && !fits ? 'Schéma inséré, note de calcul sur la page suivante.' : 'Résultat inséré. Déplacez-le avec l’outil Sélection.')
+  }
+
+  async function showCapture(area?: Area) {
+    try {
+      const image = await capture(libRef.current.pages.find((p) => p.id === page!.id)!, area)
+      if (image) setDialog({ kind: 'capture', image, url: image.toDataURL(), whole: !area })
+    } catch { setNotice('La capture a échoué.') }
+  }
+  const captureBlob = (image: HTMLCanvasElement) => new Promise<Blob>((ok, fail) => image.toBlob((b) => (b ? ok(b) : fail(new Error('image'))), 'image/png'))
+  async function saveCapture(image: HTMLCanvasElement) {
+    setDialog(null)
+    try { setNotice(await saveFile(`capture-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`, await captureBlob(image))) }
+    catch { setNotice('La capture n’a pas pu être enregistrée.') }
+  }
+  async function copyCapture(image: HTMLCanvasElement) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': captureBlob(image) })])
+      setDialog(null); setNotice('Capture copiée : collez-la dans une autre application.')
+    } catch { setNotice('La copie est refusée ici. Utilisez « Enregistrer l’image ».') }
+  }
+  function insertCapture(image: HTMLCanvasElement, onNewPage: boolean) {
+    setDialog(null)
+    insertResult({ name: 'capture', image, maxScale: 0.5 }, onNewPage)
   }
 
   async function importPdfs(files: File[]) {
@@ -592,6 +616,7 @@ export default function App() {
           ) : (
           <Canvas ref={canvas} page={page} settings={settings} onChange={changeElements} onSelection={setSelected}
             onComment={(at, old) => setDialog({ kind: 'comment', at, old })}
+            onCapture={showCapture}
             onDoubleTap={() => {
               const erasing = settings.tool === 'eraser'
               if (!erasing) lastPen.current = settings.tool
@@ -664,7 +689,17 @@ export default function App() {
             }
             setDialog(null)
           }}>
-            {dialog.kind === 'sheetmode' ? (
+            {dialog.kind === 'capture' ? (
+              <>
+                <h2>Capture</h2>
+                <img className="preview" alt="Capture" src={dialog.url} />
+                <button type="button" className="primary" onClick={() => saveCapture(dialog.image)}>Enregistrer l’image</button>
+                {typeof ClipboardItem !== 'undefined' && <button type="button" onClick={() => copyCapture(dialog.image)}>Copier</button>}
+                <button type="button" onClick={() => insertCapture(dialog.image, false)}>Coller dans cette page</button>
+                <button type="button" onClick={() => insertCapture(dialog.image, true)}>Coller sur une nouvelle page</button>
+                {!dialog.whole && <button type="button" onClick={() => showCapture()}>Capturer toute la page</button>}
+              </>
+            ) : dialog.kind === 'sheetmode' ? (
               <>
                 <h2>{dialog.name}</h2>
                 <button type="button" className="choice" onClick={() => dialog.choose('pdf')}><b>Convertir en PDF</b><small>Des pages à annoter. Les cellules ne sont plus modifiables.</small></button>
@@ -709,7 +744,7 @@ export default function App() {
             )}
             <div className="actions">
               {dialog.kind !== 'paper' && dialog.kind !== 'pdftext' && <button type="button" onClick={() => (dialog.kind === 'sheetmode' ? dialog.choose(null) : setDialog(null))}>Annuler</button>}
-              <button className="primary" type="submit" hidden={dialog.kind === 'sheetmode'}>{dialog.kind === 'confirm' ? 'Supprimer' : dialog.kind === 'saveas' ? 'Enregistrer' : 'OK'}</button>
+              <button className="primary" type="submit" hidden={dialog.kind === 'sheetmode' || dialog.kind === 'capture'}>{dialog.kind === 'confirm' ? 'Supprimer' : dialog.kind === 'saveas' ? 'Enregistrer' : 'OK'}</button>
             </div>
           </form>
         </div>

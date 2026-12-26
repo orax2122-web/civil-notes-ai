@@ -5,7 +5,7 @@ import { ContinuousForm, SectionForm, TrussForm, lastSection } from './Structure
 import { UNITS, beamReport, compile, convert, fmt, parseNumber, solveBeam, type Beam, type Load } from './math'
 
 export type ToolKind = 'graph' | 'units' | 'beam' | 'equation' | 'matrix' | 'stats' | 'integral' | 'section' | 'continuous' | 'truss'
-export interface Result { text?: string; image?: HTMLCanvasElement; name: string }
+export interface Result { text?: string; image?: HTMLCanvasElement; name: string; maxScale?: number }
 interface Props { kind: ToolKind; onInsert(r: Result, newPage: boolean): void; onClose(): void }
 
 export function ToolDialog({ kind, onInsert, onClose }: Props) {

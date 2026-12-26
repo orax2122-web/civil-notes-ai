@@ -120,3 +120,4 @@ main { flex:1; position:relative; min-width:0; }
 .reminder span { flex:1; min-width:200px; }
 .reminder button { min-height:34px; }
 .reminder button:not(.primary) { color:#111827; background:#fff; }
+.dialog img.preview { max-height:40vh; object-fit:contain; background:#fff; }

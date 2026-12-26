@@ -33,6 +33,19 @@ export async function renderPage(page: Page, k = 2) {
   return cv
 }
 
+/** Zone d'une page (en unités du canevas), limitée à la feuille ; sans zone : la page entière. */
+export async function capture(page: Page, area?: { x: number; y: number; w: number; h: number }) {
+  const k = 2, full = await renderPage(page, k)
+  if (!area) return full
+  const x = Math.max(0, area.x * k), y = Math.max(0, area.y * k)
+  const w = Math.min(full.width, (area.x + area.w) * k) - x, h = Math.min(full.height, (area.y + area.h) * k) - y
+  if (w < 2 || h < 2) return null
+  const cv = document.createElement('canvas')
+  cv.width = Math.round(w); cv.height = Math.round(h)
+  cv.getContext('2d')!.drawImage(full, x, y, w, h, 0, 0, cv.width, cv.height)
+  return cv
+}
+
 export const pngBytes = async (page: Page) => bytes(await renderPage(page), 'image/png')
 
 /**

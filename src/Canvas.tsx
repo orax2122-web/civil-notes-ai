@@ -4,15 +4,17 @@ import { bounds, dist, hits, lassoSelect, recognize, rulerLocal, rulerWorld, RUL
 import { drawElement, drawElements, drawPaper } from './render'
 import { imageFor, onAssetReady, pdfBackground } from './assets'
 
-export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand'
+export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand' | 'capture'
+export interface Area { x: number; y: number; w: number; h: number }
 export interface Settings { tool: Tool; color: string; size: number; finger: boolean; autoShape: boolean; ruler: boolean }
 export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[] }
-interface Props { page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onDoubleTap(): void }
+interface Props { page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onDoubleTap(): void; onCapture(area: Area): void }
 
 type Action =
   | { k: 'draw'; el: Element; hold?: number; rest?: XY; snapped?: { stroke: Extract<Element, { type: 'stroke' }>; at: XY }; edge?: number }
   | { k: 'erase'; els: Element[] }
   | { k: 'lasso'; poly: XY[] }
+  | { k: 'capture'; from: XY; to: XY }
   | { k: 'move' | 'scale'; from: XY; base: Element[]; box: { x: number; y: number; w: number; h: number } }
   | { k: 'pan'; last: XY }
   | { k: 'ruler'; last: XY; rotate: boolean }
@@ -69,6 +71,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const c = ctx(top.current!), a = action.current?.a, v = view.current
     // Les points prévus par le navigateur avancent l'encre sous la pointe ; ils ne sont jamais enregistrés.
     if (a?.k === 'draw') drawElement(c, predicted.length && a.el.type === 'stroke' ? { ...a.el, pts: [...a.el.pts, ...predicted] } : a.el, false)
+    if (a?.k === 'capture') {
+      const x = Math.min(a.from[0], a.to[0]), y = Math.min(a.from[1], a.to[1]), w = Math.abs(a.to[0] - a.from[0]), h = Math.abs(a.to[1] - a.from[1])
+      c.fillStyle = 'rgba(37,99,235,.12)'; c.fillRect(x, y, w, h)
+      c.setLineDash([6 / v.s, 4 / v.s]); c.strokeStyle = '#2563eb'; c.lineWidth = 1.5 / v.s; c.strokeRect(x, y, w, h); c.setLineDash([])
+    }
     if (a?.k === 'lasso') {
       c.setLineDash([6 / v.s, 4 / v.s]); c.strokeStyle = '#2563eb'; c.lineWidth = 1.5 / v.s
       c.beginPath(); a.poly.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke()
@@ -254,7 +261,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (tool === 'hand' || ev.button === 1 || (ev.pointerType === 'touch' && !st.finger)) return start({ k: 'pan', last: s })
 
     const els = P.current.page.elements
-    if (tool === 'eraser') {
+    if (tool === 'capture') {
+      start({ k: 'capture', from: w, to: w })
+    } else if (tool === 'eraser') {
       start({ k: 'erase', els: erase(els, w) })
     } else if (tool === 'lasso') {
       const chosen = els.filter((x) => sel.current.includes(x.id)), b = bounds(chosen)
@@ -351,6 +360,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           if (!a.rest || dist(a.rest, q) > 6 / view.current.s) { a.rest = q; armHold() }
         }
       } else if (a.k === 'erase') a.els = erase(a.els, w)
+      else if (a.k === 'capture') a.to = w
       else if (a.k === 'lasso') a.poly.push(w)
       else {
         const k = a.k === 'scale' ? Math.max(0.1, dist(w, [a.box.x, a.box.y]) / (dist(a.from, [a.box.x, a.box.y]) || 1)) : 1
@@ -360,7 +370,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     let predicted: Pt[] = []
     if (a.k === 'draw' && a.el.type === 'stroke' && a.edge === undefined && !a.snapped) predicted = (ev.getPredictedEvents?.() ?? []).slice(0, 3).map((p) => point(p, world(screen(p))))
-    if (a.k === 'draw' || a.k === 'lasso') drawTop(predicted)
+    if (a.k === 'draw' || a.k === 'lasso' || a.k === 'capture') drawTop(predicted)
     else drawBase()
   }
 
@@ -388,6 +398,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (!empty) commit([...els, a.el])
     } else if (a.k === 'erase') { if (a.els.length !== els.length) commit(a.els) }
     else if (a.k === 'lasso') setSel(lassoSelect(els, a.poly))
+    else if (a.k === 'capture') {
+      const area = { x: Math.min(a.from[0], a.to[0]), y: Math.min(a.from[1], a.to[1]), w: Math.abs(a.to[0] - a.from[0]), h: Math.abs(a.to[1] - a.from[1]) }
+      if (area.w > 8 && area.h > 8) P.current.onCapture(area)
+    }
     else if (a.k === 'move' || a.k === 'scale') commit(preview.current)
     drawBase()
   }
