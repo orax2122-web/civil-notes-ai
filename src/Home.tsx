@@ -206,7 +206,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
         <HomeSide view={view} folders={library.folders} onView={show} onSettings={onSettings} onNewFolder={onNewFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder}
           counts={{ all: all.length, fav: all.filter((n) => n.notebook.favorite).length, trash: trashed.length, folder: (id) => inFolder(id).length }} />
       )}
-      <Grip panel={side} />
+      <Grip panel={side} min={180} label="les dossiers" />
       <div className="home-main" ref={screen}>
       <div className="home-head">
         <button aria-label="Afficher les dossiers" aria-pressed={side.open} onClick={() => side.choose(!side.open)}>☰</button>

@@ -15,6 +15,7 @@ import { bounds } from './geometry'
 import { THEMES } from './themes'
 import { beforeHandOver, isOwner } from './single'
 import { programFolders } from './program'
+import { Grip, useWidth } from './Grip'
 import { RecordingItem, clock, useRecorder } from './Audio'
 import { SciModule } from './sci/SciModule'
 import { backupAge, canShare, lastBackup, markBackup, needsBackup, shareFile } from './safety'
@@ -238,6 +239,19 @@ export default function App() {
     setPagesOpen(isDocument)
     if (isDocument) setSide(false)
   }, [notebook?.id, isDocument])
+
+  // La poignée du bord gauche agit sur le volet affiché : les cahiers, ou les pages d'un document.
+  const sideWidth = useWidth('cn:sideWidth'), pagesWidth = useWidth('cn:pagesWidth')
+  const lastPanel = useRef<'side' | 'pages'>('side')
+  useEffect(() => { lastPanel.current = isDocument ? 'pages' : 'side' }, [notebook?.id, isDocument])
+  if (side) lastPanel.current = 'side'
+  else if (pagesOpen) lastPanel.current = 'pages'
+  const showPanel = (value: boolean) => {
+    const pages = lastPanel.current === 'pages'
+    if (!value) { setSide(false); setPagesOpen(false) }
+    else if (pages) { setSide(false); setPagesOpen(true) }
+    else { setSide(true); setTab('books') }
+  }
 
   // Avant de céder la place à une autre fenêtre : finir le texte en cours, l'audio et les écritures.
   useEffect(() => beforeHandOver(async () => {
@@ -851,7 +865,7 @@ export default function App() {
         </>
       )}
 
-      <div className="body">
+      <div className="body" style={{ ...(sideWidth.width ? { ['--aside' as string]: `${sideWidth.width}px` } : {}), ...(pagesWidth.width ? { ['--pages' as string]: `${pagesWidth.width}px` } : {}) }}>
         {home && (
           <Home library={lib} onDelete={deleteNotebook} trash={{ ...full!, notebooks: full!.notebooks.filter((n) => n.deletedAt) }}
             onRestore={(n) => patchNotebook(n.id, { deletedAt: undefined })} onPurge={purge}
@@ -935,6 +949,10 @@ export default function App() {
         )}
         {pagesOpen && !side && !home && (
           <PagesPanel pages={notebook.pageIds.flatMap((id) => lib.pages.find((p) => p.id === id) ?? [])} current={page.id} onOpen={open} onClose={() => setPagesOpen(false)} />
+        )}
+        {!home && (
+          <Grip label="le volet" min={side || (!pagesOpen && lastPanel.current === 'side') ? 200 : 110}
+            panel={{ ...(side || (!pagesOpen && lastPanel.current === 'side') ? sideWidth : pagesWidth), open: side || pagesOpen, setOpen: showPanel, choose: showPanel }} />
         )}
 
         <main>

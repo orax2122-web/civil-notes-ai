@@ -90,6 +90,18 @@ await page.getByRole('button', { name: 'Mes notes', exact: true }).click(); awai
 assert.equal(await side.count(), 0, 'choix retenu')
 await grip.click(); assert.equal(await side.count(), 1)
 
+// Même poignée avec un cahier ouvert, sur écran large puis étroit.
+await page.getByRole('button', { name: 'Reprendre' }).click()
+for (const size of [{ width: 1250, height: 730 }, { width: 780, height: 1200 }]) {
+  await page.setViewportSize(size); await page.waitForTimeout(300)
+  const aside = page.locator('.body > aside')
+  if (await aside.count()) await grip.click()
+  await pull(320); assert.equal(await aside.count(), 1, 'volet tiré')
+  const before = (await aside.boundingBox()).width
+  await pull(70); assert.ok((await aside.boundingBox()).width > before + 40, 'volet élargi')
+  await pull(-600); assert.equal(await aside.count(), 0, 'volet rabattu')
+}
+
 assert.deepEqual(errors, [])
 console.log('E2E fenêtre unique et dessin : OK')
 await browser.close(); server.close()
