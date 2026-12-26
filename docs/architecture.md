@@ -110,3 +110,7 @@ Onglets Fichier, Accueil, Insertion, Outils, Affichage, avec les commandes group
 ## 0.11 : fenêtre de recherche
 
 🔍 (ou Ctrl+F) : mot-clé dans tous les cahiers ou le cahier ouvert. Pas de recherche dans l'écriture manuscrite.
+
+## 0.12 : épaisseur et gomme
+
+Réglettes dans l'onglet Accueil : trait de 0,5 à 16, gomme de 6 à 100 px à l'écran (aussi utilisée par le bouton du S Pen). La gomme efface des traits entiers.

@@ -25,7 +25,6 @@ const TOOLS: [Tool, string, string][] = [
   ['eraser', '🧽', 'Gomme'], ['lasso', '➰', 'Sélection'], ['line', '╱', 'Droite'], ['rect', '▭', 'Rectangle'], ['ellipse', '◯', 'Ellipse'],
   ['text', 'T', 'Texte'], ['comment', '💬', 'Commentaire'], ['hand', '✋', 'Déplacer la page'], ['capture', '✂️', 'Capture de zone'],
 ]
-const SIZES: [number, string][] = [[1.5, 'Très fin'], [2.5, 'Fin'], [4, 'Moyen'], [7, 'Épais']]
 const FORMATS: Record<string, [number, number]> = { A5: [148, 210], A4: [210, 297], A3: [297, 420], Lettre: [216, 279] }
 
 type Dialog =
@@ -54,7 +53,7 @@ export default function App() {
   const libRef = useRef<Library>({ folders: [], notebooks: [], pages: [] })
   const [pageId, setPageId] = useState<string>(pref('page', ''))
   const [status, setStatus] = useState<'ok' | 'saving' | 'error'>('ok')
-  const [settings, setSettings] = useState<Settings>(() => ({ tool: 'ball', color: COLORS[0], size: 2.5, finger: true, autoShape: true, ruler: false, ...pref('settings', {}) }))
+  const [settings, setSettings] = useState<Settings>(() => ({ tool: 'ball', color: COLORS[0], size: 2.5, eraser: 18, finger: true, autoShape: true, ruler: false, ...pref('settings', {}) }))
   const [dark, setDark] = useState<boolean>(() => pref('dark', matchMedia('(prefers-color-scheme: dark)').matches))
   const [side, setSide] = useState(() => innerWidth > 900)
   const [query, setQuery] = useState('')
@@ -172,6 +171,16 @@ export default function App() {
   const togglePanel = (name: 'file' | 'books') => { setSide(!(side && tab === name)); setTab(name) }
   const group = (label: string, children: ReactNode) => <div className="group"><div>{children}</div><small>{label}</small></div>
   const command = (icon: string, label: string, run: () => void) => <button className="command" onClick={run}><span aria-hidden="true">{icon}</span>{label}</button>
+  /** Réglette avec boutons − et + et un aperçu de la taille. */
+  const slider = (label: string, value: number, min: number, max: number, step: number, change: (v: number) => void, dot: number, color?: string) => (
+    <div className="slider">
+      <button aria-label={`${label} : diminuer`} disabled={value <= min} onClick={() => change(Math.max(min, value - step))}>−</button>
+      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={(e) => change(+e.target.value)} />
+      <button aria-label={`${label} : augmenter`} disabled={value >= max} onClick={() => change(Math.min(max, value + step))}>+</button>
+      <output>{String(value).replace('.', ',')}</output>
+      <span className="dot" aria-hidden="true"><i style={{ width: dot, height: dot, background: color, border: color ? 'none' : '1px solid var(--fg, #475569)' }} /></span>
+    </div>
+  )
   const toolButtons = (...ids: Tool[]) => ids.map((id) => {
     const [, icon, label] = TOOLS.find(([t]) => t === id)!
     return <button key={id} title={label} aria-label={label} aria-pressed={settings.tool === id} onClick={() => set({ tool: id })}>{icon}</button>
@@ -526,9 +535,8 @@ export default function App() {
               ))}
               <input type="color" aria-label="Autre couleur" value={settings.color} onChange={(e) => set({ color: e.target.value })} />
             </>)}
-            {group('Épaisseur', <select aria-label="Épaisseur" value={settings.size} onChange={(e) => set({ size: +e.target.value })}>
-              {SIZES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>)}
+            {group('Épaisseur du trait', slider('Épaisseur du trait', settings.size, 0.5, 16, 0.5, (size) => set({ size }), Math.min(26, settings.size * 1.6), settings.color))}
+            {group('Gomme (diamètre)', slider('Diamètre de la gomme', settings.eraser, 6, 100, 2, (eraser) => set({ eraser }), Math.min(30, settings.eraser * 0.5)))}
           </>
         ))}
         {ribbon === 'insert' && (

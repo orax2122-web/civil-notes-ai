@@ -6,13 +6,13 @@ import { imageFor, onAssetReady, pdfBackground } from './assets'
 
 export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand' | 'capture'
 export interface Area { x: number; y: number; w: number; h: number }
-export interface Settings { tool: Tool; color: string; size: number; finger: boolean; autoShape: boolean; ruler: boolean }
+export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean }
 export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[] }
 interface Props { page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onDoubleTap(): void; onCapture(area: Area): void }
 
 type Action =
   | { k: 'draw'; el: Element; hold?: number; rest?: XY; snapped?: { stroke: Extract<Element, { type: 'stroke' }>; at: XY }; edge?: number }
-  | { k: 'erase'; els: Element[] }
+  | { k: 'erase'; els: Element[]; at?: XY }
   | { k: 'lasso'; poly: XY[] }
   | { k: 'capture'; from: XY; to: XY }
   | { k: 'move' | 'scale'; from: XY; base: Element[]; box: { x: number; y: number; w: number; h: number } }
@@ -75,6 +75,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const x = Math.min(a.from[0], a.to[0]), y = Math.min(a.from[1], a.to[1]), w = Math.abs(a.to[0] - a.from[0]), h = Math.abs(a.to[1] - a.from[1])
       c.fillStyle = 'rgba(37,99,235,.12)'; c.fillRect(x, y, w, h)
       c.setLineDash([6 / v.s, 4 / v.s]); c.strokeStyle = '#2563eb'; c.lineWidth = 1.5 / v.s; c.strokeRect(x, y, w, h); c.setLineDash([])
+    }
+    if (a?.k === 'erase' && a.at) {
+      // Cercle de la taille réelle de la gomme.
+      c.beginPath(); c.arc(a.at[0], a.at[1], eraserRadius(), 0, 7)
+      c.fillStyle = 'rgba(148,163,184,.25)'; c.fill(); c.strokeStyle = '#475569'; c.lineWidth = 1 / v.s; c.stroke()
     }
     if (a?.k === 'lasso') {
       c.setLineDash([6 / v.s, 4 / v.s]); c.strokeStyle = '#2563eb'; c.lineWidth = 1.5 / v.s
@@ -218,7 +223,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
   /** Bouton latéral du S Pen (2) ou extrémité gomme (32). */
   const barrelDown = (e: PointerEvent) => e.pointerType === 'pen' && ((e.buttons & (2 | 32)) !== 0 || e.button === 2 || e.button === 5)
-  const erase = (els: Element[], w: XY) => els.filter((x) => x.type === 'image' || !hits(x, w, 8 / view.current.s)) // les photos se suppriment par sélection
+  const eraserRadius = () => P.current.settings.eraser / 2 / view.current.s
+  const erase = (els: Element[], w: XY) => els.filter((x) => x.type === 'image' || !hits(x, w, eraserRadius())) // les photos se suppriment par sélection
+  /** Efface aussi entre deux positions : un geste rapide ne saute pas de traits. */
+  function eraseTo(a: Extract<Action, { k: 'erase' }>, w: XY) {
+    const from = a.at ?? w, steps = Math.min(60, Math.max(1, Math.ceil(dist(from, w) / Math.max(1, eraserRadius()))))
+    for (let i = 1; i <= steps; i++) a.els = erase(a.els, [from[0] + ((w[0] - from[0]) * i) / steps, from[1] + ((w[1] - from[1]) * i) / steps])
+    a.at = w
+  }
 
   function down(e: React.PointerEvent) {
     const ev = e.nativeEvent, s = screen(ev), w = world(s), st = P.current.settings
@@ -264,7 +276,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (tool === 'capture') {
       start({ k: 'capture', from: w, to: w })
     } else if (tool === 'eraser') {
-      start({ k: 'erase', els: erase(els, w) })
+      start({ k: 'erase', els: erase(els, w), at: w })
     } else if (tool === 'lasso') {
       const chosen = els.filter((x) => sel.current.includes(x.id)), b = bounds(chosen)
       if (b && dist(w, [b.x + b.w + 6, b.y + b.h + 6]) < 20 / view.current.s) {
@@ -359,7 +371,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           // Immobile = resté près du même point. Comparer deux points voisins échouait en traçant lentement.
           if (!a.rest || dist(a.rest, q) > 6 / view.current.s) { a.rest = q; armHold() }
         }
-      } else if (a.k === 'erase') a.els = erase(a.els, w)
+      } else if (a.k === 'erase') eraseTo(a, w)
       else if (a.k === 'capture') a.to = w
       else if (a.k === 'lasso') a.poly.push(w)
       else {

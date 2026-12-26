@@ -142,3 +142,9 @@ main { flex:1; position:relative; min-width:0; }
 mark { background:#fde047; color:#111827; }
 .search-window label { display:flex; align-items:center; gap:8px; }
 .search-window input[type=checkbox] { width:22px; height:22px; min-height:0; margin:0; }
+
+.slider { display:flex; align-items:center; gap:4px; }
+.slider input[type=range] { width:110px; }
+.slider output { width:30px; text-align:center; font-size:13px; }
+.slider .dot { width:32px; height:32px; display:grid; place-items:center; }
+.slider .dot i { display:block; border-radius:50%; }

@@ -84,6 +84,30 @@ await finder.locator('.result').click()
 assert.match(await page.getByTestId('pageno').innerText(), /Page 3 /)
 await finder.getByRole('button', { name: 'Fermer la recherche' }).click()
 
+// Épaisseur du trait et diamètre de la gomme.
+await page.getByRole('button', { name: 'Accueil', exact: true }).click()
+const all = () => page.evaluate(() => new Promise((res) => { indexedDB.open('civil-notes-ai').onsuccess = (e) => {
+  e.target.result.transaction('pages').objectStore('pages').getAll().onsuccess = (x) => res(x.target.result.flatMap((p) => p.elements)) } }))
+await page.getByRole('button', { name: '+ Page' }).click()
+await page.getByRole('slider', { name: 'Épaisseur du trait' }).fill('12')
+await page.getByRole('button', { name: 'Diamètre de la gomme : augmenter' }).click()
+assert.equal(await page.getByRole('slider', { name: 'Diamètre de la gomme' }).inputValue(), '20')
+await page.getByRole('button', { name: 'Stylo', exact: true }).click()
+const area = await page.getByTestId('canvas').boundingBox()
+const line = async (dy) => { await page.mouse.move(area.x + 200, area.y + dy); await page.mouse.down(); await page.mouse.move(area.x + 400, area.y + dy, { steps: 10 }); await page.mouse.up(); await page.getByText('✓ Enregistré').waitFor() }
+const before = (await all()).length
+await line(100)
+assert.equal((await all()).find((e) => e.size === 12)?.type, 'stroke', 'trait épais')
+// Gomme à 40 px du trait : une petite gomme ne l'atteint pas, une grande oui.
+await page.getByRole('button', { name: 'Gomme', exact: true }).click()
+const rub = async () => { await page.mouse.move(area.x + 300, area.y + 140); await page.mouse.down(); await page.mouse.move(area.x + 305, area.y + 140); await page.mouse.up(); await page.waitForTimeout(300) }
+await rub()
+assert.equal((await all()).length, before + 1, 'petite gomme : trait intact')
+await page.getByRole('slider', { name: 'Diamètre de la gomme' }).fill('100')
+await rub()
+assert.equal((await all()).length, before, 'grande gomme : trait effacé')
+if (out) await page.screenshot({ path: `${out}/t-sliders.png` })
+
 // Rappel de sauvegarde, puis disparition après une sauvegarde.
 const reminder = page.locator('.reminder')
 await reminder.waitFor()
@@ -99,7 +123,7 @@ await new Promise((r) => server.close(r))
 await page.reload()
 await page.getByText('✓ Enregistré').waitFor()
 await page.getByTestId('canvas').waitFor()
-assert.match(await page.getByTestId('pageno').innerText(), /Page \d \/ 4/)
+assert.match(await page.getByTestId('pageno').innerText(), /Page \d \/ 5/)
 assert.deepEqual(errors, [])
 console.log('E2E outils et hors connexion : OK')
 await browser.close()
