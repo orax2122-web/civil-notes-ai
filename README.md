@@ -1,34 +1,57 @@
 # Civil Notes AI
 
-Cahier numérique pour tablette (cible : Samsung Galaxy Tab S9 FE avec S Pen). **Version 0.8 — cahier, S Pen, photos, PDF, Word, Excel, PowerPoint, outils d’ingénierie. Sans IA.**
+Cahier numérique pour tablette, pensé pour les études en génie civil (cible : Samsung Galaxy Tab S9 FE avec S Pen).
+**Version 0.36.0.** L'application n'intègre aucune IA.
 
-## Installation
+Application en ligne : https://orax2122-web.github.io/civil-notes-ai/
 
-Prérequis : Node.js 22 ou plus récent (PC Windows, macOS ou Linux).
+## Ce qu'elle fait
+
+- **Écriture** : stylo, crayon, surligneur, gomme partielle ou par trait, formes redressées, lasso, post-it, marque-pages.
+- **Instruments** : règle, équerre et rapporteur.
+- **Rangement** : accueil « Mes notes », dossiers, favoris, corbeille des cahiers, recherche par mot clé dans le texte saisi.
+- **Documents** : photos, PDF (annotation et export), Word, Excel et PowerPoint avec les limites décrites dans l'application, miniatures des pages.
+- **Cours** : enregistrement audio rattaché à la page.
+- **Calcul** : calculatrice scientifique, outils de génie civil et formulaire de figures géométriques. Les résultats sont à vérifier avant tout usage réel.
+- **Présentation** : thèmes sombres, modèles de page, image de fond sur l'accueil.
+
+## Ce qu'elle ne fait pas
+
+- Aucune recherche dans l'écriture manuscrite ni conversion de l'écriture en texte.
+- Aucune synchronisation entre appareils.
+
+## Vos notes et leur sauvegarde
+
+Les notes restent **uniquement sur l'appareil**, liées à l'adresse utilisée. Ce dépôt n'en contient aucune copie.
+
+- Faire régulièrement une sauvegarde (bouton 💾) et la ranger ailleurs, par exemple dans un espace en ligne.
+- Effacer les données du site dans le navigateur efface aussi les notes.
+- L'image de fond de « Mes notes » n'est pas incluse dans la sauvegarde.
+- Un enregistrement audio en cours est perdu si l'application se ferme avant l'arrêt.
+
+Une seule fenêtre écrit à la fois : ouvrir l'application ailleurs met la précédente en pause.
+
+## Installer sur la tablette
+
+1. Ouvrir l'adresse de l'application dans Chrome.
+2. Menu ⋮, puis « Installer l'application » ou « Ajouter à l'écran d'accueil ».
+
+## Développement
+
+Prérequis : Node.js 22 ou plus récent.
 
     npm install
-    npm run dev        # développement : ouvrir l'adresse « Network » sur la tablette (même Wi-Fi)
+    npm run dev        # ouvrir l'adresse « Network » sur la tablette (même Wi-Fi)
     npm run build      # produit le dossier dist/
 
-Pour installer sur la tablette avec usage hors connexion, héberger `dist/` sur une adresse **HTTPS**,
-l'ouvrir dans Chrome puis « Ajouter à l'écran d'accueil ». En simple HTTP sur le réseau local,
-l'application fonctionne mais sans mode hors connexion.
-
-Les notes sont liées à l'adresse utilisée : changer d'adresse ne les transfère pas. Utiliser
-« Exporter tout » puis « Importer ».
+Chaque envoi sur `main` construit et met en ligne l'application avec GitHub Pages.
 
 ## Tests
 
-    npm test           # géométrie, reconnaissance de formes, fusion des sauvegardes, recherche
-    npm run build && npm run test:e2e   # parcours complet dans Chromium (nécessite Playwright)
+    npm test                            # tests unitaires
+    npm run build && npm run test:e2e   # parcours dans Chromium (nécessite Playwright)
 
 Le stylet est **simulé** dans les tests : la pression, l'inclinaison, la latence et le rejet de la paume
 restent à vérifier sur la vraie tablette.
 
 Voir [docs/architecture.md](docs/architecture.md).
-
-## Installer sur la tablette (usage hors connexion)
-
-1. `npm run build`, puis héberger le contenu de `dist/` sur un site en **https** (par exemple GitHub Pages).
-2. Ouvrir l'adresse dans Chrome sur la tablette, puis menu ⋮ › « Installer l'application » (ou « Ajouter à l'écran d'accueil »).
-3. Les notes d'une autre adresse ne suivent pas : faire une sauvegarde, puis la restaurer dans l'application installée.
