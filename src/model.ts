@@ -117,7 +117,7 @@ export function parseBackup(text: string): Library {
   return { folders: d.folders, notebooks: d.notebooks, pages: d.pages }
 }
 
-const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 export function search(lib: Library, query: string) {
   const q = fold(query.trim())

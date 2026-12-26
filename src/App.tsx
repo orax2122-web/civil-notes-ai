@@ -8,6 +8,7 @@ import { addAsset, preparePhoto, readPdf } from './assets'
 import { makeBackup, restoreAssets } from './backup'
 import { ImageEditor } from './ImageEditor'
 import { Calculator } from './Calculator'
+import { SearchWindow } from './SearchWindow'
 import { backupAge, canShare, lastBackup, markBackup, needsBackup, shareFile } from './safety'
 import { ToolDialog, type Result, type ToolKind } from './eng/Tools'
 import { SheetView, decodeText, isCsv } from './SheetView'
@@ -57,6 +58,8 @@ export default function App() {
   const [dark, setDark] = useState<boolean>(() => pref('dark', matchMedia('(prefers-color-scheme: dark)').matches))
   const [side, setSide] = useState(() => innerWidth > 900)
   const [query, setQuery] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [keyword, setKeyword] = useState('')
   const [dialog, setDialog] = useState<Dialog>(null)
   const [selected, setSelected] = useState(0)
   const [notice, setNotice] = useState('')
@@ -142,6 +145,7 @@ export default function App() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); setSearching(true); return }
       if ((e.target as HTMLElement).matches('input,textarea,select') || dialog) return
       const k = e.key.toLowerCase()
       if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); step(e.shiftKey ? 'redo' : 'undo') }
@@ -483,6 +487,7 @@ export default function App() {
         <strong className="brand">Civil Notes AI</strong>
         <input className="title" aria-label="Titre de la page" placeholder={`${notebook.name} · page ${index + 1}`} value={page.title} onChange={(e) => patchPage(page.id, { title: e.target.value })} />
         <span className={'status ' + status} role="status">{status === 'ok' ? '✓ Enregistré' : status === 'saving' ? 'Enregistrement…' : '⚠ Non enregistré'}</span>
+        <button aria-label="Chercher un mot-clé" title="Rechercher (Ctrl+F)" aria-pressed={searching} onClick={() => setSearching(!searching)}>🔍</button>
         <button aria-label="Favori page" aria-pressed={page.favorite} onClick={() => patchPage(page.id, { favorite: !page.favorite })}>{page.favorite ? '★' : '☆'}</button>
       </header>
 
@@ -672,6 +677,10 @@ export default function App() {
             }} />
           )}
           {tool && <ToolDialog kind={tool} onInsert={insertResult} onClose={() => setTool(null)} />}
+          {searching && (
+            <SearchWindow library={lib} notebookId={notebook.id} currentPage={page.id} query={keyword} setQuery={setKeyword}
+              onOpen={(id) => open(id)} onClose={() => setSearching(false)} />
+          )}
           {diag && <Diagnostic onClose={() => setDiag(false)} />}
           {selected > 0 && (
             <div className="float">

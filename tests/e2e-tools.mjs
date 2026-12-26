@@ -73,6 +73,17 @@ await click('Coller sur une nouvelle page')
 await page.waitForTimeout(500)
 assert.equal(await page.getByRole('dialog').count(), 0)
 
+// Fenêtre de recherche : résultats avec le mot en évidence, sans tenir compte des accents.
+await page.getByRole('button', { name: 'Chercher un mot-clé' }).click()
+const finder = page.getByRole('dialog', { name: 'Recherche' })
+await finder.getByLabel('Mot-clé').fill('TRACTION')
+await finder.getByText('1 page(s) trouvée(s)').waitFor()
+assert.equal(await finder.locator('mark').innerText(), 'traction')
+if (out) await page.screenshot({ path: `${out}/t-search.png` })
+await finder.locator('.result').click()
+assert.match(await page.getByTestId('pageno').innerText(), /Page 3 /)
+await finder.getByRole('button', { name: 'Fermer la recherche' }).click()
+
 // Rappel de sauvegarde, puis disparition après une sauvegarde.
 const reminder = page.locator('.reminder')
 await reminder.waitFor()

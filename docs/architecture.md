@@ -106,3 +106,7 @@ Outil ✂️ : zone ou page entière en PNG ; enregistrer, copier ou coller dans
 ## 0.10 : ruban
 
 Onglets Fichier, Accueil, Insertion, Outils, Affichage, avec les commandes groupées. Fichier et Cahiers (☰) s'ouvrent dans le panneau latéral.
+
+## 0.11 : fenêtre de recherche
+
+🔍 (ou Ctrl+F) : mot-clé dans tous les cahiers ou le cahier ouvert. Pas de recherche dans l'écriture manuscrite.
