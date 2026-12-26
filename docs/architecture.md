@@ -1,0 +1,100 @@
+# Architecture
+
+React + TypeScript (prototype web), sans serveur en phase 1.
+
+| Fichier | Rôle |
+|---|---|
+| `src/model.ts` | Types, modèles de page, fusion des sauvegardes, recherche |
+| `src/db.ts` | Stockage IndexedDB (`folders`, `notebooks`, `pages`), écriture des seuls changements |
+| `src/geometry.ts` | Sélection, gomme, reconnaissance de formes, règle |
+| `src/render.ts` | Dessin du papier et des objets sur canvas |
+| `src/Canvas.tsx` | Entrées stylet/doigt/souris, zoom, outils |
+| `src/App.tsx` | Cahiers, pages, barres d'outils, sauvegarde |
+
+## Données
+
+Chaque trait, forme ou texte est un objet modifiable (jamais une image aplatie). Dimensions du papier en
+millimètres, objets en pixels CSS à 96 dpi. Les identifiants sont stables. Toute évolution du format doit
+continuer à lire la version 1 (`app: "civil-notes-ai"`, `version: 1`).
+
+## Feuille de route
+
+| Phase | Contenu | État |
+|---|---|---|
+| 1 | Cahier numérique et S Pen | Livrée, essayée sur tablette |
+| 2 | Photos et PDF | Livrée (OCR non inclus) |
+| 3 | DOCX, XLSX, PPTX | Livrée, à valider avec de vrais fichiers |
+| 4 | Claude | À faire |
+| 5 | Insertion des réponses dans les notes | À faire |
+| 6 | Modules scientifiques | À faire |
+| 7 | Sécurité, sauvegardes, application Android | À faire |
+
+Claude (phase 4) demandera un serveur qui garde la clé API Anthropic ; aucune clé dans le client.
+La version Android native (Kotlin, Compose, Ink API) reste l'option pour la latence minimale.
+
+## Limites de la phase 1
+
+- La recherche porte sur les titres, noms de cahiers et textes tapés, pas sur l'écriture manuscrite.
+- La gomme efface un trait entier.
+- L'historique Annuler/Rétablir est perdu à la fermeture.
+- Règle : longueur fixe de 15 cm.
+
+## Bouton du S Pen (constaté sur Samsung Galaxy Tab S9 FE, Chrome)
+
+Bouton enfoncé, le contact n'émet **aucun `pointerdown`** ni `buttons=2/32` : seulement des `pointermove`
+avec `buttons=1`. `Canvas.tsx` traite ce cas comme la gomme. Ne pas supprimer ; le test « contact sans
+pointerdown = gomme » le couvre. Le menu ☰ « Diagnostic S Pen » montre les signaux reçus.
+
+## Phase 2 : fichiers, PDF et photos
+
+- `src/assets.ts` : lecture des PDF (pdf.js 4) et préparation des photos (2000 px au plus).
+- `src/export.ts` : PDF annoté (pdf-lib). Les pages d'origine sont recopiées, le texte reste sélectionnable ;
+  les commentaires deviennent des notes PDF. Un PDF protégé est exporté en images.
+- `src/backup.ts` : la sauvegarde JSON contient les fichiers importés (base64).
+- IndexedDB version 2 : nouveau magasin `assets`, données existantes inchangées.
+- Double toucher du doigt (dessin au doigt désactivé) : bascule stylo / gomme.
+
+Limites : pas d'OCR ni de reconnaissance de formules ; certaines images de PDF numérisés (JPX) peuvent ne pas
+s'afficher ; les fichiers d'un cahier supprimé restent stockés sur l'appareil.
+
+## Phase 3 : Word, Excel, PowerPoint (`src/office/`)
+
+| Format | Affichage | Export |
+|---|---|---|
+| DOCX | `docx-preview`, puis une image par page | PDF annoté ; original inchangé |
+| PPTX | moteur interne (formes, texte, images, tableaux, graphiques simples, notes) | PDF annoté ; original inchangé |
+| XLSX | tableau, formules, graphiques simples (valeurs mémorisées) | XLSX (seules les cellules modifiées sont réécrites), CSV |
+| CSV | tableau | CSV |
+
+Non pris en charge : DOC, XLS, PPT (les convertir dans Office) ; réécriture de DOCX/PPTX ; SmartArt, animations,
+EMF/WMF ; création de tableaux ou de graphiques. La mise en page est approchée, pas identique à Office.
+Recalcul dans l'application : fonctions courantes seulement (`formula.ts`) ; sinon la formule est affichée.
+Excel recalcule tout à l'ouverture d'un fichier modifié.
+
+## Import unique (0.4)
+
+Un seul bouton « Importer ». Pour XLSX et CSV, au choix : pages à annoter (`sheetpages.ts`, 60 pages au plus) ou tableau modifiable. L'original est toujours conservé.
+
+## Calculatrice (0.5)
+
+`src/calc.ts` (calcul) et `src/Calculator.tsx` (clavier flottant). Entièrement locale.
+L'intégration d'une IA (phases 4 et 5) est abandonnée à la demande de l'utilisateur.
+
+## Outils d'ingénierie (0.5)
+
+Onglet « Outils » : calculatrice, conversion d'unités, graphiques, poutres isostatiques (`src/eng/`, sans `eval`, sans réseau). Le calcul de poutre couvre deux appuis et console ; il ne vérifie pas les contraintes ni les normes.
+
+## Calculatrice scientifique (0.6)
+
+Trigonométrie (DEG, RAD, GRAD), hyperboliques, puissances et racines, factorielle, combinaisons, mémoire, historique, affichage normal, scientifique ou ingénieur.
+
+## Maths avancées (0.7)
+
+`src/eng/advanced.ts` : équations (recherche numérique sur un intervalle), systèmes linéaires, matrices (12×12 au plus), statistiques, intégrale (Simpson, refusée si instable) et dérivée numérique.
+
+## 0.8 : sauvegarde, structures, fluidité, installation
+
+- `safety.ts` : rappel si des changements n'ont pas été sauvegardés (jamais, ou plus de 7 jours).
+- `eng/structures.ts` : sections, poutres continues (méthode des rigidités), treillis plan articulé.
+- Écriture : contour des traits mis en cache, points prévus pendant le tracé, lissage réduit.
+- Installation : `public/sw.js` met tous les fichiers en réserve ; inactif dans la page claude.ai.

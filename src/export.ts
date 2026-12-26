@@ -1,0 +1,94 @@
+import { BlendMode, PDFDocument, PDFHexString, PDFName, degrees } from 'pdf-lib'
+import { imageFor, loadImage, renderPdfPage } from './assets'
+import { getAsset } from './db'
+import { MM, type Element, type Page } from './model'
+import { drawElement, drawElements, drawPaper, isHighlight } from './render'
+
+const PT = 72 / 25.4
+
+function canvas(page: Page, k: number) {
+  const cv = document.createElement('canvas')
+  cv.width = Math.round(page.paper.width * MM * k); cv.height = Math.round(page.paper.height * MM * k)
+  const c = cv.getContext('2d')!
+  c.scale(k, k)
+  return { cv, c }
+}
+
+const bytes = async (cv: HTMLCanvasElement, type: string) => {
+  const b = await new Promise<Blob>((ok, fail) => cv.toBlob((x) => (x ? ok(x) : fail(new Error('image'))), type, 0.92))
+  return new Uint8Array(await b.arrayBuffer())
+}
+
+const preload = (page: Page) => Promise.all([page.bg?.asset, ...page.elements.map((e) => (e.type === 'image' ? e.asset : undefined))].flatMap((id) => (id ? [loadImage(id)] : [])))
+
+/** Page entière en image : fond (papier ou PDF) et annotations. */
+export async function renderPage(page: Page, k = 2) {
+  await preload(page)
+  const { cv, c } = canvas(page, k)
+  drawPaper(c, page.paper)
+  const bg = page.bg && imageFor(page.bg.asset)
+  if (bg) c.drawImage(bg, 0, 0, page.bg!.width * MM, page.bg!.height * MM)
+  if (page.pdf) c.drawImage(await renderPdfPage(page.pdf.asset, page.pdf.index), 0, 0, page.paper.width * MM, page.paper.height * MM)
+  drawElements(c, page.elements)
+  return cv
+}
+
+export const pngBytes = async (page: Page) => bytes(await renderPage(page), 'image/png')
+
+/**
+ * PDF d'un ensemble de pages. Les pages issues d'un PDF sont recopiées telles quelles (texte conservé),
+ * les annotations sont ajoutées par-dessus et les commentaires deviennent de vraies notes PDF.
+ */
+export async function exportPdf(pages: Page[]): Promise<Uint8Array> {
+  const out = await PDFDocument.create()
+  const sources = new Map<string, PDFDocument | null>()
+  for (const page of pages) {
+    let src: PDFDocument | null = null
+    if (page.pdf) {
+      if (!sources.has(page.pdf.asset)) {
+        const a = await getAsset(page.pdf.asset)
+        // Un PDF protégé ne peut pas être recopié : ses pages sont alors exportées en image.
+        sources.set(page.pdf.asset, a ? await PDFDocument.load(a.data).catch(() => null) : null)
+      }
+      src = sources.get(page.pdf.asset)!
+    }
+    const comments = page.elements.filter((e): e is Extract<Element, { type: 'comment' }> => e.type === 'comment')
+    let target
+    if (page.pdf && src) {
+      const [copy] = await out.copyPages(src, [page.pdf.index])
+      target = out.addPage(copy)
+      await preload(page)
+      const box = target.getCropBox()
+      const turn = ((target.getRotation().angle % 360) + 360) % 360
+      const vw = turn % 180 ? box.height : box.width, vh = turn % 180 ? box.width : box.height
+      // Place une image « telle que vue » sur une page éventuellement pivotée.
+      const at = turn === 90 ? { x: box.x + box.width, y: box.y } : turn === 180 ? { x: box.x + box.width, y: box.y + box.height }
+        : turn === 270 ? { x: box.x, y: box.y + box.height } : { x: box.x, y: box.y }
+      const layer = async (els: Element[], blendMode: BlendMode) => {
+        if (!els.length) return
+        const { cv, c } = canvas(page, 2.5)
+        for (const e of els) drawElement(c, e)
+        target!.drawImage(await out.embedPng(await bytes(cv, 'image/png')), { ...at, width: vw, height: vh, rotate: degrees(turn), blendMode })
+      }
+      const ink = page.elements.filter((e) => e.type !== 'comment')
+      await layer(ink.filter((e) => e.type === 'image'), BlendMode.Normal)
+      await layer(ink.filter(isHighlight), BlendMode.Multiply)
+      await layer(ink.filter((e) => e.type !== 'image' && !isHighlight(e)), BlendMode.Normal)
+    } else {
+      target = out.addPage([page.paper.width * PT, page.paper.height * PT])
+      const cv = await renderPage({ ...page, elements: page.elements.filter((e) => e.type !== 'comment') })
+      target.drawImage(await out.embedJpg(await bytes(cv, 'image/jpeg')), { x: 0, y: 0, width: page.paper.width * PT, height: page.paper.height * PT })
+    }
+    for (const e of comments) {
+      const box = target.getCropBox()
+      const turn = ((target.getRotation().angle % 360) + 360) % 360
+      const u = e.x / (page.paper.width * MM), v = e.y / (page.paper.height * MM) // position vue, 0 à 1
+      const [fx, fy] = turn === 90 ? [v, u] : turn === 180 ? [1 - u, v] : turn === 270 ? [1 - v, 1 - u] : [u, 1 - v]
+      const x = box.x + fx * box.width, y = box.y + fy * box.height
+      target.node.addAnnot(out.context.register(out.context.obj({
+        Type: 'Annot', Subtype: 'Text', Rect: [x, y - 20, x + 20, y], Contents: PDFHexString.fromText(e.text), Name: PDFName.of('Comment'),
+      })))
+    }
+  }
+  return out.save()
+}

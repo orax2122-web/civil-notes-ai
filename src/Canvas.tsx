@@ -1,0 +1,425 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { MM, uid, type Element, type Page, type PenTool, type Pt } from './model'
+import { bounds, dist, hits, lassoSelect, recognize, rulerLocal, rulerWorld, RULER_HALF, transform, type Ruler, type XY } from './geometry'
+import { drawElement, drawElements, drawPaper } from './render'
+import { imageFor, onAssetReady, pdfBackground } from './assets'
+
+export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand'
+export interface Settings { tool: Tool; color: string; size: number; finger: boolean; autoShape: boolean; ruler: boolean }
+export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[] }
+interface Props { page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onDoubleTap(): void }
+
+type Action =
+  | { k: 'draw'; el: Element; hold?: number; rest?: XY; snapped?: { stroke: Extract<Element, { type: 'stroke' }>; at: XY }; edge?: number }
+  | { k: 'erase'; els: Element[] }
+  | { k: 'lasso'; poly: XY[] }
+  | { k: 'move' | 'scale'; from: XY; base: Element[]; box: { x: number; y: number; w: number; h: number } }
+  | { k: 'pan'; last: XY }
+  | { k: 'ruler'; last: XY; rotate: boolean }
+
+export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref) {
+  const wrap = useRef<HTMLDivElement>(null)
+  const base = useRef<HTMLCanvasElement>(null)
+  const top = useRef<HTMLCanvasElement>(null)
+  const P = useRef(props); P.current = props
+  const view = useRef({ s: 1, x: 0, y: 0 })
+  const action = useRef<{ id: number; a: Action; loose?: boolean } | null>(null)
+  const touches = useRef(new Map<number, XY>())
+  const penAt = useRef(0)
+  const penDown = useRef(false) // vrai entre le « pointerdown » et le « pointerup » du stylet
+  const hover = useRef(0) // dernier survol du stylet avec le bouton enfoncé
+  const sel = useRef<string[]>([])
+  const tap = useRef<{ at: XY; t: number } | null>(null)
+  const lastTap = useRef<{ at: XY; t: number } | null>(null)
+  const preview = useRef<Element[]>([])
+  const ruler = useRef<Ruler>({ x: 300, y: 300, angle: 0 })
+  const [editing, setEditing] = useState<{ id: string | null; x: number; y: number; text: string; left: number; top: number; size: number; color: string } | null>(null)
+  const editingRef = useRef(editing); editingRef.current = editing
+
+  const setSel = (ids: string[]) => { sel.current = ids; P.current.onSelection(ids.length) }
+
+  function ctx(cv: HTMLCanvasElement) {
+    const c = cv.getContext('2d')!, d = window.devicePixelRatio || 1, v = view.current
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.clearRect(0, 0, cv.width, cv.height)
+    c.setTransform(d * v.s, 0, 0, d * v.s, d * v.x, d * v.y)
+    return c
+  }
+
+  function drawBase() {
+    if (!base.current) return
+    const c = ctx(base.current!), { page } = P.current, a = action.current?.a
+    drawPaper(c, page.paper)
+    if (page.bg) {
+      const img = imageFor(page.bg.asset)
+      if (img) c.drawImage(img, 0, 0, page.bg.width * MM, page.bg.height * MM)
+    }
+    if (page.pdf) {
+      const bg = pdfBackground(page.pdf.asset, page.pdf.index), w = page.paper.width * MM, h = page.paper.height * MM
+      if (bg) c.drawImage(bg, 0, 0, w, h)
+      else { c.fillStyle = '#64748b'; c.font = '20px system-ui'; c.fillText('Chargement du PDF…', 30, 50) }
+    }
+    const els = a?.k === 'erase' || a?.k === 'move' || a?.k === 'scale' ? (a.k === 'erase' ? a.els : preview.current) : page.elements
+    const hidden = editingRef.current?.id
+    drawElements(c, hidden ? els.filter((e) => e.id !== hidden) : els)
+    drawTop()
+  }
+
+  function drawTop(predicted: Pt[] = []) {
+    const c = ctx(top.current!), a = action.current?.a, v = view.current
+    // Les points prévus par le navigateur avancent l'encre sous la pointe ; ils ne sont jamais enregistrés.
+    if (a?.k === 'draw') drawElement(c, predicted.length && a.el.type === 'stroke' ? { ...a.el, pts: [...a.el.pts, ...predicted] } : a.el, false)
+    if (a?.k === 'lasso') {
+      c.setLineDash([6 / v.s, 4 / v.s]); c.strokeStyle = '#2563eb'; c.lineWidth = 1.5 / v.s
+      c.beginPath(); a.poly.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke()
+    }
+    const els = a?.k === 'move' || a?.k === 'scale' ? preview.current : P.current.page.elements
+    const b = bounds(els.filter((e) => sel.current.includes(e.id)))
+    if (b) {
+      c.setLineDash([6 / v.s, 4 / v.s]); c.strokeStyle = '#2563eb'; c.lineWidth = 1.5 / v.s
+      c.strokeRect(b.x - 6, b.y - 6, b.w + 12, b.h + 12)
+      c.setLineDash([]); c.fillStyle = '#2563eb'
+      c.beginPath(); c.arc(b.x + b.w + 6, b.y + b.h + 6, 8 / v.s, 0, 7); c.fill()
+    }
+    if (P.current.settings.ruler) drawRuler(c)
+  }
+
+  function drawRuler(c: CanvasRenderingContext2D) {
+    const r = ruler.current
+    c.save(); c.translate(r.x, r.y); c.rotate(r.angle)
+    c.fillStyle = 'rgba(148,163,184,.45)'; c.fillRect(-300, -RULER_HALF, 600, RULER_HALF * 2)
+    c.strokeStyle = c.fillStyle = '#1e293b'; c.lineWidth = 0.8; c.font = '10px sans-serif'; c.textAlign = 'center'
+    for (let mm = -75; mm <= 75; mm++) {
+      const x = mm * MM, l = mm % 10 === 0 ? 11 : mm % 5 === 0 ? 8 : 5
+      c.beginPath(); c.moveTo(x, -RULER_HALF); c.lineTo(x, -RULER_HALF + l); c.stroke()
+      if (mm % 10 === 0) c.fillText(String((mm + 70) / 10), x, -RULER_HALF + 22)
+    }
+    c.beginPath(); c.arc(270, 8, 14, 0, 7); c.stroke(); c.fillText('↻', 270, 12)
+    const deg = ((Math.round((-r.angle * 180) / Math.PI) % 180) + 180) % 180
+    c.fillText(`${deg}°`, 0, 18)
+    c.restore()
+  }
+
+  function fit() {
+    const w = wrap.current!.clientWidth, h = wrap.current!.clientHeight, p = P.current.page.paper
+    const s = Math.max(0.1, Math.min((w - 24) / (p.width * MM), w > h ? Infinity : (h - 24) / (p.height * MM), 2))
+    view.current = { s, x: (w - p.width * MM * s) / 2, y: 12 }
+    ruler.current = { x: (p.width * MM) / 2, y: Math.min(p.height * MM, (h / s) / 2), angle: 0 }
+    drawBase()
+  }
+
+  function zoomAt(k: number, cx: number, cy: number) {
+    const v = view.current, s = Math.max(0.2, Math.min(8, v.s * k)), f = s / v.s
+    view.current = { s, x: cx - (cx - v.x) * f, y: cy - (cy - v.y) * f }
+    setEditing(null)
+    drawBase()
+  }
+
+  const commit = (els: Element[]) => P.current.onChange(els)
+
+  useImperativeHandle(ref, () => ({
+    zoom: (k) => zoomAt(k, wrap.current!.clientWidth / 2, wrap.current!.clientHeight / 2),
+    fit,
+    deselect: () => { setSel([]); drawBase() },
+    remove: () => { if (!sel.current.length) return; commit(P.current.page.elements.filter((e) => !sel.current.includes(e.id))); setSel([]) },
+    duplicate: () => {
+      const copies = P.current.page.elements.filter((e) => sel.current.includes(e.id)).map((e) => ({ ...transform(e, 20, 20), id: uid() }))
+      setSel(copies.map((e) => e.id)); commit([...P.current.page.elements, ...copies])
+    },
+    select: (ids) => { setSel(ids); drawBase() },
+    selected: () => sel.current,
+    recolor: (color) => commit(P.current.page.elements.map((e) => (sel.current.includes(e.id) ? { ...e, color } : e))),
+  }))
+
+  useEffect(() => {
+    const resize = () => {
+      if (!wrap.current) return // la page dessinée vient d'être remplacée (classeur)
+      const d = window.devicePixelRatio || 1
+      for (const cv of [base.current!, top.current!]) {
+        cv.width = wrap.current!.clientWidth * d
+        cv.height = wrap.current!.clientHeight * d
+      }
+      drawBase()
+    }
+    const o = new ResizeObserver(resize)
+    o.observe(wrap.current!)
+    resize()
+    return () => o.disconnect()
+  }, [])
+
+  useEffect(() => onAssetReady(() => drawBase()), [])
+
+  const { paper, id } = props.page
+  useEffect(() => { setSel([]); setEditing(null); action.current = null; fit() }, [id, paper.width, paper.height])
+  useEffect(() => { drawBase() })
+
+  useEffect(() => {
+    const track = (e: PointerEvent) => { if (e.pointerType === 'pen') penDown.current = e.type === 'pointerdown' }
+    const types = ['pointerdown', 'pointerup', 'pointercancel'] as const
+    types.forEach((t) => addEventListener(t, track, true))
+    return () => types.forEach((t) => removeEventListener(t, track, true))
+  }, [])
+
+  useEffect(() => {
+    const el = wrap.current!
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const r = el.getBoundingClientRect()
+      if (e.ctrlKey) zoomAt(Math.exp(-e.deltaY / 200), e.clientX - r.left, e.clientY - r.top)
+      else { view.current.x -= e.deltaX; view.current.y -= e.deltaY; setEditing(null); drawBase() }
+    }
+    el.addEventListener('wheel', wheel, { passive: false })
+    return () => el.removeEventListener('wheel', wheel)
+  }, [])
+
+  const screen = (e: { clientX: number; clientY: number }): XY => {
+    const r = wrap.current!.getBoundingClientRect()
+    return [e.clientX - r.left, e.clientY - r.top]
+  }
+  const world = ([x, y]: XY): XY => [(x - view.current.x) / view.current.s, (y - view.current.y) / view.current.s]
+
+  function point(e: PointerEvent, w: XY): Pt {
+    // Seul le stylet fournit une pression fiable ; l'inclinaison élargit le trait du crayon.
+    let p = e.pointerType === 'pen' ? e.pressure : 0.5
+    const a = action.current?.a
+    if (a?.k === 'draw' && a.el.type === 'stroke' && a.el.tool === 'pencil') {
+      p = Math.min(1, p + Math.hypot(e.tiltX || 0, e.tiltY || 0) / 180)
+    }
+    return [w[0], w[1], p]
+  }
+
+  /** Projette un point sur le bord de la règle choisi au début du trait. */
+  const snap = (w: XY, edge: number): XY => rulerWorld(ruler.current, rulerLocal(ruler.current, w)[0], edge)
+
+  function armHold() {
+    const a = action.current?.a
+    if (!a || a.k !== 'draw' || a.el.type !== 'stroke' || !P.current.settings.autoShape || a.edge !== undefined) return
+    clearTimeout(a.hold)
+    a.hold = window.setTimeout(() => {
+      if (action.current?.a !== a || a.el.type !== 'stroke' || a.el.tool === 'highlighter') return
+      const r = recognize(a.el.pts)
+      if (r) { a.snapped = { stroke: a.el, at: a.rest ?? [a.el.pts[0][0], a.el.pts[0][1]] }; a.el = { id: a.el.id, type: 'shape', kind: r.kind, pts: r.pts, color: a.el.color, size: a.el.size }; drawTop() }
+    }, 550)
+  }
+
+  function cancel() {
+    const a = action.current?.a
+    if (a?.k === 'draw') clearTimeout(a.hold)
+    action.current = null
+    drawBase()
+  }
+
+  /** Bouton latéral du S Pen (2) ou extrémité gomme (32). */
+  const barrelDown = (e: PointerEvent) => e.pointerType === 'pen' && ((e.buttons & (2 | 32)) !== 0 || e.button === 2 || e.button === 5)
+  const erase = (els: Element[], w: XY) => els.filter((x) => x.type === 'image' || !hits(x, w, 8 / view.current.s)) // les photos se suppriment par sélection
+
+  function down(e: React.PointerEvent) {
+    const ev = e.nativeEvent, s = screen(ev), w = world(s), st = P.current.settings
+    if (editingRef.current) { finishText(); return }
+    if (ev.pointerType === 'pen') {
+      if (!penAt.current) P.current.onPen()
+      penAt.current = Date.now()
+      if (action.current && touches.current.has(action.current.id)) cancel() // la paume était arrivée avant le stylet
+    }
+    if (ev.pointerType === 'touch') {
+      // Rejet de la paume : tout contact tactile est ignoré pendant que le stylet écrit.
+      if (Date.now() - penAt.current < 600) return
+      tap.current = touches.current.size === 0 && !st.finger ? { at: s, t: Date.now() } : null
+      touches.current.set(ev.pointerId, s)
+      if (touches.current.size > 1) { cancel(); return }
+    }
+    const stale = action.current
+    if (stale) {
+      // Un nouveau contact du stylet prime toujours : un geste resté sans « fin » ne doit pas bloquer l'écriture.
+      if (ev.pointerType !== 'pen') return
+      action.current = null
+      let els = P.current.page.elements
+      if (stale.a.k === 'draw') els = [...els, stale.a.el]
+      else if (stale.a.k === 'erase') els = stale.a.els
+      if (els !== P.current.page.elements) { commit(els); P.current = { ...P.current, page: { ...P.current.page, elements: els } } }
+    }
+    wrap.current!.setPointerCapture(ev.pointerId)
+    if (ev.pointerType === 'pen') penAt.current = Date.now()
+    const start = (a: Action) => { action.current = { id: ev.pointerId, a } }
+
+    if (st.ruler) {
+      const [u, v] = rulerLocal(ruler.current, w)
+      if (Math.abs(u) <= 300 && Math.abs(v) < RULER_HALF - 8) {
+        start({ k: 'ruler', last: w, rotate: Math.abs(u - 270) < 24 })
+        return
+      }
+    }
+    const barrel = barrelDown(ev) || (ev.pointerType === 'pen' && Date.now() - hover.current < 150)
+    const tool: Tool = barrel ? 'eraser' : st.tool
+    if (tool === 'hand' || ev.button === 1 || (ev.pointerType === 'touch' && !st.finger)) return start({ k: 'pan', last: s })
+
+    const els = P.current.page.elements
+    if (tool === 'eraser') {
+      start({ k: 'erase', els: erase(els, w) })
+    } else if (tool === 'lasso') {
+      const chosen = els.filter((x) => sel.current.includes(x.id)), b = bounds(chosen)
+      if (b && dist(w, [b.x + b.w + 6, b.y + b.h + 6]) < 20 / view.current.s) {
+        preview.current = els; start({ k: 'scale', from: w, base: els, box: b })
+      } else if (b && w[0] >= b.x - 8 && w[0] <= b.x + b.w + 8 && w[1] >= b.y - 8 && w[1] <= b.y + b.h + 8) {
+        preview.current = els; start({ k: 'move', from: w, base: els, box: b })
+      } else { setSel([]); start({ k: 'lasso', poly: [w] }) }
+    } else if (tool === 'comment') {
+      e.preventDefault()
+      P.current.onComment(w, [...els].reverse().find((x) => x.type === 'comment' && hits(x, w, 4)))
+    } else if (tool === 'text') {
+      e.preventDefault()
+      const old = [...els].reverse().find((x) => x.type === 'text' && hits(x, w, 4))
+      const t = old?.type === 'text' ? old : null
+      const at: XY = t ? [t.x, t.y] : w, v = view.current
+      setEditing({ id: t?.id ?? null, x: at[0], y: at[1], text: t?.text ?? '', left: at[0] * v.s + v.x, top: at[1] * v.s + v.y, size: t?.size ?? 10 + st.size * 4, color: t?.color ?? st.color })
+    } else if (tool === 'line' || tool === 'rect' || tool === 'ellipse') {
+      start({ k: 'draw', el: { id: uid(), type: 'shape', kind: tool, color: st.color, size: st.size, pts: [w, w] } })
+    } else {
+      let edge: number | undefined
+      if (st.ruler) {
+        const [u, v] = rulerLocal(ruler.current, w)
+        if (Math.abs(u) <= 310 && Math.abs(Math.abs(v) - RULER_HALF) < 18) edge = Math.sign(v) * (RULER_HALF + st.size / 2)
+      }
+      const size = tool === 'highlighter' ? st.size * 6 : st.size
+      const first = edge === undefined ? w : snap(w, edge)
+      // Un surligneur noir masquerait le texte : jaune tant qu'une autre couleur n'est pas choisie.
+      const color = tool === 'highlighter' && st.color === '#111827' ? '#facc15' : st.color
+      start({ k: 'draw', edge, el: { id: uid(), type: 'stroke', tool, color, size, pts: [] } })
+      const a = action.current!.a as Extract<Action, { k: 'draw' }>
+      ;(a.el as Extract<Element, { type: 'stroke' }>).pts.push(point(ev, first))
+      armHold()
+    }
+    drawBase()
+  }
+
+  function move(e: React.PointerEvent) {
+    const ev = e.nativeEvent
+    if (ev.pointerType === 'pen') penAt.current = Date.now()
+    if (touches.current.has(ev.pointerId)) {
+      const before = [...touches.current.values()]
+      touches.current.set(ev.pointerId, screen(ev))
+      if (touches.current.size === 2) {
+        const after = [...touches.current.values()]
+        const mid = (p: XY[]): XY => [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]
+        const m0 = mid(before), m1 = mid(after)
+        view.current.x += m1[0] - m0[0]; view.current.y += m1[1] - m0[1]
+        zoomAt(dist(after[0], after[1]) / (dist(before[0], before[1]) || 1), m1[0], m1[1])
+        return
+      }
+    }
+    let cur = action.current
+    // Samsung : bouton du S Pen enfoncé, le contact arrive sans « pointerdown », seulement des mouvements.
+    if (ev.pointerType === 'pen') {
+      if (cur?.loose && !(ev.buttons & 1)) return up(e)
+      if (!cur && ev.buttons & 1 && !penDown.current && !editingRef.current) {
+        cur = action.current = { id: ev.pointerId, loose: true, a: { k: 'erase', els: P.current.page.elements } }
+      }
+    }
+    if (!cur) { if (ev.pointerType === 'pen') hover.current = barrelDown(ev) ? Date.now() : 0 }
+    if (!cur || cur.id !== ev.pointerId) return
+    let a = cur.a
+    // Bouton enfoncé alors que la pointe est déjà posée : on passe à la gomme.
+    if (a.k === 'draw' && barrelDown(ev)) {
+      clearTimeout(a.hold)
+      let els = P.current.page.elements
+      // Un trait à peine commencé est abandonné, sinon il est conservé avant d'effacer.
+      if (a.el.type === 'stroke' && a.el.pts.length > 6) { els = [...els, a.el]; commit(els); P.current = { ...P.current, page: { ...P.current.page, elements: els } } }
+      a = cur.a = { k: 'erase', els }
+    }
+    const events = ev.getCoalescedEvents?.() ?? []
+    for (const c of events.length ? events : [ev]) {
+      const s = screen(c), w = world(s)
+      if (a.k === 'pan') {
+        view.current.x += s[0] - a.last[0]; view.current.y += s[1] - a.last[1]; a.last = s
+      } else if (a.k === 'ruler') {
+        const r = ruler.current
+        if (a.rotate) {
+          const raw = Math.atan2(w[1] - r.y, w[0] - r.x), step = Math.PI / 12
+          r.angle = Math.abs(raw - Math.round(raw / step) * step) < 0.035 ? Math.round(raw / step) * step : raw
+        } else { r.x += w[0] - a.last[0]; r.y += w[1] - a.last[1]; a.last = w }
+      } else if (a.k === 'draw') {
+        if (a.snapped) {
+          // Le stylet repart après la pause : l'utilisateur écrivait encore, on reprend son trait.
+          if (dist(a.snapped.at, w) < 24 / view.current.s) continue
+          a.el = a.snapped.stroke; a.snapped = undefined
+        }
+        if (a.el.type === 'shape') a.el = { ...a.el, pts: [a.el.pts[0], w] }
+        else if (a.el.type === 'stroke') {
+          const q = a.edge === undefined ? w : snap(w, a.edge)
+          a.el.pts.push(point(c, q))
+          // Immobile = resté près du même point. Comparer deux points voisins échouait en traçant lentement.
+          if (!a.rest || dist(a.rest, q) > 6 / view.current.s) { a.rest = q; armHold() }
+        }
+      } else if (a.k === 'erase') a.els = erase(a.els, w)
+      else if (a.k === 'lasso') a.poly.push(w)
+      else {
+        const k = a.k === 'scale' ? Math.max(0.1, dist(w, [a.box.x, a.box.y]) / (dist(a.from, [a.box.x, a.box.y]) || 1)) : 1
+        const dx = a.k === 'move' ? w[0] - a.from[0] : 0, dy = a.k === 'move' ? w[1] - a.from[1] : 0
+        preview.current = a.base.map((x) => (sel.current.includes(x.id) ? transform(x, dx, dy, k, a.box.x, a.box.y) : x))
+      }
+    }
+    let predicted: Pt[] = []
+    if (a.k === 'draw' && a.el.type === 'stroke' && a.edge === undefined && !a.snapped) predicted = (ev.getPredictedEvents?.() ?? []).slice(0, 3).map((p) => point(p, world(screen(p))))
+    if (a.k === 'draw' || a.k === 'lasso') drawTop(predicted)
+    else drawBase()
+  }
+
+  function up(e: React.PointerEvent) {
+    const ev = e.nativeEvent
+    touches.current.delete(ev.pointerId)
+    // Double toucher du doigt : bascule stylo / gomme.
+    if (ev.pointerType === 'touch' && tap.current) {
+      const t = tap.current; tap.current = null
+      if (ev.type === 'pointerup' && Date.now() - t.t < 250 && dist(t.at, screen(ev)) < 15) {
+        const prev = lastTap.current
+        if (prev && Date.now() - prev.t < 400 && dist(prev.at, t.at) < 40) { lastTap.current = null; P.current.onDoubleTap() }
+        else lastTap.current = { at: t.at, t: Date.now() }
+      }
+    }
+    if (ev.pointerType === 'pen') penAt.current = Date.now()
+    const cur = action.current
+    if (!cur || cur.id !== ev.pointerId) return
+    if (ev.type === 'pointercancel') return cancel()
+    const a = cur.a, els = P.current.page.elements
+    action.current = null
+    if (a.k === 'draw') {
+      clearTimeout(a.hold)
+      const empty = a.el.type === 'shape' && !a.snapped && dist(a.el.pts[0], a.el.pts[1]) < 3
+      if (!empty) commit([...els, a.el])
+    } else if (a.k === 'erase') { if (a.els.length !== els.length) commit(a.els) }
+    else if (a.k === 'lasso') setSel(lassoSelect(els, a.poly))
+    else if (a.k === 'move' || a.k === 'scale') commit(preview.current)
+    drawBase()
+  }
+
+  function finishText() {
+    const t = editingRef.current
+    if (!t) return
+    editingRef.current = null
+    setEditing(null)
+    const els = P.current.page.elements, old = els.find((e) => e.id === t.id)
+    const text = t.text.trimEnd()
+    if (old?.type === 'text' && old.text === text) return
+    if (!text && !old) return
+    const next: Element = { id: t.id ?? uid(), type: 'text', x: t.x, y: t.y, size: t.size, color: t.color, text }
+    commit(!text ? els.filter((e) => e !== old) : old ? els.map((e) => (e === old ? next : e)) : [...els, next])
+  }
+
+  return (
+    <div className="canvas" ref={wrap} data-testid="canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={(e) => { if (action.current?.loose) up(e) }} onContextMenu={(e) => e.preventDefault()}>
+      <canvas ref={base} />
+      <canvas ref={top} />
+      {editing && (
+        <textarea
+          autoFocus aria-label="Texte de la note" value={editing.text}
+          style={{ left: editing.left, top: editing.top, fontSize: editing.size * view.current.s, color: editing.color }}
+          rows={editing.text.split('\n').length} cols={Math.max(12, ...editing.text.split('\n').map((l) => l.length + 2))}
+          onPointerDown={(e) => e.stopPropagation()}
+          onChange={(e) => setEditing({ ...editing, text: e.target.value })}
+          onBlur={finishText}
+          onKeyDown={(e) => { if (e.key === 'Escape') finishText() }}
+        />
+      )}
+    </div>
+  )
+})

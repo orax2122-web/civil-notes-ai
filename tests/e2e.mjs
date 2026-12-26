@@ -1,0 +1,266 @@
+// Parcours réel dans Chromium : npm run build && npm run test:e2e
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import assert from 'node:assert/strict'
+
+const require = createRequire(import.meta.url)
+let chromium
+try { ({ chromium } = require('playwright')) } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH)) }
+
+const html = readFileSync(new URL('../dist/index.html', import.meta.url))
+const server = createServer((_, res) => res.setHeader('content-type', 'text/html; charset=utf-8').end(html)).listen(0)
+const browser = await chromium.launch()
+const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true, acceptDownloads: true })).newPage()
+const errors = []
+page.on('pageerror', (e) => errors.push(e.message))
+await page.goto(`http://localhost:${server.address().port}/`)
+await page.getByText('✓ Enregistré').waitFor()
+const cdp = await page.context().newCDPSession(page)
+const box = await page.getByTestId('canvas').boundingBox()
+
+async function stroke(points, type = 'pen', hold = 0) {
+  const send = (t, [x, y], buttons) => cdp.send('Input.dispatchMouseEvent', { type: t, x: box.x + x, y: box.y + y, button: 'left', buttons, pointerType: type, force: 0.6 })
+  await send('mousePressed', points[0], 1)
+  for (let i = 1; i < points.length; i++)
+    for (let k = 1; k <= 12; k++) await send('mouseMoved', [points[i - 1][0] + ((points[i][0] - points[i - 1][0]) * k) / 12, points[i - 1][1] + ((points[i][1] - points[i - 1][1]) * k) / 12], 1)
+  if (hold) await page.waitForTimeout(hold)
+  await send('mouseReleased', points.at(-1), 0)
+}
+const elements = async () => {
+  await page.getByText('✓ Enregistré').waitFor()
+  return page.evaluate(() => new Promise((res) => {
+    indexedDB.open('civil-notes-ai').onsuccess = (e) => {
+      e.target.result.transaction('pages').objectStore('pages').getAll().onsuccess = (x) => res(x.target.result.flatMap((p) => p.elements))
+    }
+  }))
+}
+const click = (name) => page.getByRole('button', { name, exact: true }).click()
+const openTab = async (name) => {
+  if (!(await page.locator('aside').isVisible())) await click('Menu')
+  await click(name)
+}
+const openFile = () => openTab('Fichier'), openBooks = () => openTab('Cahiers')
+
+await stroke([[200, 100], [300, 140], [380, 110]])
+assert.equal((await elements()).length, 1, 'trait au stylet')
+assert.equal(await page.getByRole('button', { name: 'Dessin au doigt' }).getAttribute('aria-pressed'), 'false', 'stylet détecté')
+
+// Doigt : déplace la page sans écrire
+const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: box.x + x, y: box.y + y }] })
+await page.waitForTimeout(700)
+await touch('touchStart', 300, 300); await touch('touchMove', 300, 340); await touch('touchEnd')
+assert.equal((await elements()).length, 1, 'le doigt n’écrit pas')
+
+await stroke([[150, 250], [450, 250]], 'pen', 800)
+assert.equal((await elements()).at(-1).kind, 'line', 'forme reconnue')
+await click('Annuler'); assert.equal((await elements()).length, 1, 'annuler')
+await click('Rétablir'); assert.equal((await elements()).length, 2, 'rétablir')
+
+await click('Rectangle'); await stroke([[500, 300], [650, 400]])
+assert.equal((await elements()).length, 3)
+await click('Gomme'); await stroke([[500, 330], [500, 360]])
+assert.equal((await elements()).length, 2, 'gomme')
+
+await click('Sélection'); await stroke([[100, 200], [500, 200], [500, 300], [100, 300], [100, 200]])
+await page.getByText('1 objet(s)').waitFor()
+const before = (await elements()).find((e) => e.kind === 'line').pts[0][1]
+await stroke([[300, 250], [300, 350]])
+assert.ok((await elements()).find((e) => e.kind === 'line').pts[0][1] > before + 30, 'déplacement')
+
+await click('Texte'); await page.mouse.click(box.x + 200, box.y + 450)
+await page.getByLabel('Texte de la note').fill('Moment fléchissant')
+await page.keyboard.press('Escape')
+assert.ok((await elements()).some((e) => e.text === 'Moment fléchissant'), 'texte')
+await page.getByLabel('Rechercher').fill('flechissant')
+await page.getByText('Mon premier cahier', { exact: true }).first().waitFor()
+await page.getByLabel('Rechercher').fill('')
+
+await click('+ Page'); await page.getByText('Page 2 / 2').waitFor()
+await click('Modèle de page'); await page.getByLabel('Modèle', { exact: true }).selectOption('axes'); await click('OK')
+await click('+ Dossier'); await page.getByLabel('Nom').fill('GCIV2010'); await click('OK')
+await click('+ Cahier'); await page.getByLabel('Nom').fill('Statique'); await click('OK')
+
+// Rechargement immédiat après la dernière action : rien ne doit être perdu.
+await page.reload(); await page.getByText('✓ Enregistré').waitFor()
+await page.getByText('📁 GCIV2010').waitFor()
+assert.equal((await elements()).length, 3, 'persistance après rechargement')
+
+const [download] = await Promise.all([page.waitForEvent('download'), openFile().then(() => page.getByRole('menuitem', { name: 'Sauvegarder tous les cahiers' }).click())])
+const backup = JSON.parse(readFileSync(await download.path(), 'utf8'))
+assert.equal(backup.pages.length, 3, 'sauvegarde complète')
+
+// Règle : un trait tremblé tracé contre son bord doit ressortir parfaitement droit.
+await openBooks()
+await page.getByText('Statique').first().click()
+await click('Stylo'); await click('Règle'); await click('Ajuster à l\'écran')
+const c = await page.getByTestId('canvas').boundingBox()
+Object.assign(box, c)
+const zoom = Math.min((c.width - 24) / (210 * 96 / 25.4), 2)
+const edge = 12 + c.height / 2 - 34 * zoom
+const n = (await elements()).length
+await stroke([[c.width / 2 - 100, edge - 6], [c.width / 2, edge + 7], [c.width / 2 + 100, edge - 5]])
+const all = await elements()
+assert.equal(all.length, n + 1, 'trait contre la règle')
+const ys = all.find((e) => e.type === 'stroke' && Math.abs(e.pts[0][1] - e.pts.at(-1)[1]) < 0.01).pts.map((p) => p[1])
+assert.ok(Math.max(...ys) - Math.min(...ys) < 0.01, 'règle')
+
+// Bouton du S Pen : enfoncé au contact, puis enfoncé après le contact.
+await click('Règle'); await click('Stylo')
+const pen = (type, x, y, button, buttons) => cdp.send('Input.dispatchMouseEvent', { type, x: box.x + x, y: box.y + y, button, buttons, pointerType: 'pen', force: 0.6 })
+for (const late of [false, true]) {
+  await stroke([[100, 500], [200, 500]])
+  const count = (await elements()).length
+  await pen('mousePressed', late ? 150 : 150, late ? 440 : 470, late ? 'left' : 'right', late ? 1 : 2)
+  for (let y = late ? 440 : 470; y <= 530; y += 5) await pen('mouseMoved', 150, y, late ? 'left' : 'right', late ? 3 : 2)
+  await pen('mouseReleased', 150, 530, late ? 'left' : 'right', 0)
+  assert.equal((await elements()).length, count - 1, late ? 'bouton après le contact' : 'bouton au contact')
+}
+
+// Comportement supposé de la tablette : contact signalé par des mouvements seuls, sans « pointerdown ».
+await stroke([[100, 600], [200, 600]])
+const total = (await elements()).length
+await page.evaluate(({ x, y }) => {
+  const el = document.querySelector('[data-testid=canvas]')
+  const move = (dy, buttons) => el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'pen', pointerId: 77, clientX: x, clientY: y + dy, buttons }))
+  for (let dy = -30; dy <= 30; dy += 5) move(dy, 1)
+  move(30, 0)
+}, { x: box.x + 150, y: box.y + 600 })
+assert.equal((await elements()).length, total - 1, 'contact sans pointerdown = gomme')
+
+// Cercle tracé lentement (petits pas sur plus d'une seconde), puis stylet immobile.
+await click('Stylo')
+const at = (i) => [350 + 70 * Math.cos(i / 40 * 6.28 + 0.8), 350 + 70 * Math.sin(i / 40 * 6.28 + 0.8)]
+await pen('mousePressed', ...at(0), 'left', 1)
+for (let i = 0; i < 40; i++) for (let k = 1; k <= 10; k++) { await pen('mouseMoved', ...at(i + k / 10), 'left', 1); await page.waitForTimeout(4) }
+await page.waitForTimeout(800)
+await pen('mouseReleased', ...at(40), 'left', 0)
+assert.equal((await elements()).filter((e) => e.kind === 'ellipse').length, 1, 'cercle lent')
+
+// Geste sans « pointerup » : le trait suivant doit quand même apparaître.
+const n0 = (await elements()).length
+await pen('mousePressed', 500, 500, 'left', 1); await pen('mouseMoved', 560, 520, 'left', 1)
+await stroke([[500, 560], [580, 590]])
+assert.equal((await elements()).length, n0 + 2, 'écriture non bloquée')
+
+// Pause au milieu d'un trait, puis on continue : rien ne doit être perdu.
+await pen('mousePressed', 420, 420, 'left', 1)
+for (let x = 420; x <= 520; x += 5) await pen('mouseMoved', x, 420, 'left', 1)
+await page.waitForTimeout(800)
+for (let x = 520; x <= 620; x += 5) await pen('mouseMoved', x, 420 + (x - 520) / 2, 'left', 1)
+await pen('mouseReleased', 620, 470, 'left', 0)
+const resumed = (await elements()).at(-1)
+assert.equal(resumed.type, 'stroke', 'pause puis reprise')
+assert.ok(resumed.pts.at(-1)[0] - resumed.pts[0][0] > 150, 'trait complet')
+
+await openFile(); await page.getByRole('menuitem', { name: 'Diagnostic S Pen' }).click()
+await pen('mousePressed', 200, 600, 'right', 2); await pen('mouseReleased', 200, 600, 'right', 0)
+assert.match(await page.getByTestId('diag').innerText(), /down pen b=2 bs=2/, 'diagnostic')
+
+// Menu Fichier › Enregistrer sous
+const item = (name) => page.getByRole('menuitem', { name }).click()
+const saveAs = async (format) => {
+  await openFile(); await item('Enregistrer sous…')
+  await page.getByLabel('Nom du fichier').fill('Devoir 3')
+  await page.getByLabel('Format').selectOption(format)
+}
+for (const [format, ext, magic] of [['pdf', 'pdf', '%PDF'], ['png', 'png', '\x89PNG'], ['cn', 'json', '{"ap']]) {
+  await saveAs(format)
+  const [d] = await Promise.all([page.waitForEvent('download'), click('Enregistrer')])
+  assert.equal(d.suggestedFilename(), `Devoir 3.${ext}`)
+  const bytes = readFileSync(await d.path())
+  assert.equal(bytes.subarray(0, 4).toString('latin1'), magic, format)
+  if (process.env.SHOTS && format === 'pdf') await d.saveAs(`${process.env.SHOTS}/essai.pdf`)
+}
+await saveAs('copy'); await click('Enregistrer')
+await page.getByText('Copie créée').waitFor()
+
+// Calculatrice
+await openTab('Outils'); await page.getByRole('menuitem', { name: /Calculatrice/ }).click()
+for (const k of ['sin', '3', '0', ')', '×', '1', '2', '=']) await page.locator('.keys').getByRole('button', { name: k, exact: true }).click()
+assert.equal(await page.getByTestId('calc-result').innerText(), '= 6')
+await click('Insérer dans la page')
+assert.ok((await elements()).some((e) => e.text === 'sin(30)×12 = 6'), 'résultat inséré')
+const key = (k) => page.locator('.keys').getByRole('button', { name: k, exact: true }).click()
+for (const k of ['C', 'sin', '3', '0', ')', 'x²', '=']) await key(k)
+assert.equal(await page.getByTestId('calc-result').innerText(), '= 0,25')
+for (const k of ['×', '8', '=']) await key(k)
+assert.equal(await page.getByTestId('calc-result').innerText(), '= 2', 'Ans réutilisé')
+for (const k of ['2nd', 'sin⁻¹', '0', ',', '5', ')', '=']) await key(k)
+assert.match(await page.getByTestId('calc-result').innerText(), /^= 30/)
+if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/calc.png` })
+await click('Fermer la calculatrice')
+
+// Outils d'ingénierie
+const tool = async (name) => { await openTab('Outils'); await page.getByRole('menuitem', { name }).click() }
+const dialog = page.getByRole('dialog')
+await tool(/Conversion/)
+await dialog.getByLabel('Valeur').fill('235')
+await click('Convertir')
+assert.match(await page.getByTestId('report').innerText(), /235 MPa = 34.?083,87 psi/)
+await click('Insérer dans la page')
+await tool(/Graphique/)
+await click('Tracer')
+await dialog.getByAltText('Aperçu').waitFor()
+await click('Nouvelle page')
+await page.waitForTimeout(500)
+assert.equal((await elements()).filter((e) => e.type === 'image').length, 1, 'graphique inséré')
+await tool(/Équations/)
+await dialog.getByLabel('Équation').fill('x^2 - 5x + 6 = 0')
+await click('Résoudre')
+assert.match(await page.getByTestId('report').innerText(), /x1 = 2\n\s*x2 = 3/)
+await click('Insérer dans la page')
+await tool(/Matrices/)
+await dialog.getByLabel('Matrice A').fill('1 2\n3 4')
+await click('Calculer')
+assert.match(await page.getByTestId('report').innerText(), /Déterminant de A : -2/)
+await dialog.getByRole('button', { name: 'Fermer' }).click()
+await tool(/Statistiques/)
+await dialog.getByLabel('Valeurs x').fill('0 1 2')
+await dialog.getByLabel('Valeurs y').fill('1 3 5')
+await click('Calculer')
+assert.match(await page.getByTestId('report').innerText(), /a = 2 ; b = 1 ; R² = 1/)
+await dialog.getByRole('button', { name: 'Fermer' }).click()
+await tool(/Intégrale/)
+await dialog.getByLabel('f(x)').fill('x^2')
+await dialog.getByLabel('à b').fill('3')
+await click('Calculer')
+assert.match(await page.getByTestId('report').innerText(), /≈ 9\n/)
+await dialog.getByRole('button', { name: 'Fermer' }).click()
+await tool(/poutre/)
+await click('Calculer')
+assert.match(await dialog.getByRole('alert').innerText(), /insuffisante/)
+await dialog.getByLabel('Portée').fill('6')
+await dialog.getByLabel('Valeur 1').fill('10')
+await dialog.getByLabel('Fin 1').fill('6')
+await dialog.getByLabel('Module E').fill('210')
+await dialog.getByLabel('Inertie I').fill('8356')
+await click('Calculer')
+assert.match(await page.getByTestId('report').innerText(), /RA = 30 kN ;  RB = 30 kN/)
+if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/beam.png` })
+await click('Nouvelle page')
+await page.waitForTimeout(800)
+if (process.env.SHOTS) {
+  await click('Menu'); await page.getByRole('button', { name: 'Fermer' }).click(); await click('⤢').catch(() => {})
+  await page.setViewportSize({ width: 800, height: 1400 }); await page.waitForTimeout(500)
+  await page.screenshot({ path: `${process.env.SHOTS}/beam-page.png` })
+  await page.setViewportSize({ width: 1280, height: 800 })
+}
+
+if (process.env.SHOTS) {
+  await openFile(); await page.screenshot({ path: `${process.env.SHOTS}/menu.png` }); await page.mouse.click(700, 500)
+  await page.screenshot({ path: `${process.env.SHOTS}/regle.png` })
+
+  await openBooks()
+  await page.getByRole('button', { name: /Mon premier cahier/ }).first().click()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${process.env.SHOTS}/paysage.png` })
+  await page.getByRole('button', { name: 'Page suivante' }).click()
+  await click('Mode clair ou sombre')
+  await page.setViewportSize({ width: 800, height: 1200 })
+  await click('Ajuster à l\'écran')
+  await page.screenshot({ path: `${process.env.SHOTS}/portrait.png` })
+}
+assert.deepEqual(errors, [])
+console.log('E2E : OK')
+await browser.close(); server.close()

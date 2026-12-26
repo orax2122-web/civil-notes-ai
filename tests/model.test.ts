@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest'
+import { lassoSelect, recognize, rulerLocal, rulerWorld, type XY } from '../src/geometry'
+import { mergeLibrary, newPage, parseBackup, search, type Library } from '../src/model'
+
+const path = (corners: XY[]): XY[] => corners.slice(1).flatMap((b, i) => {
+  const a = corners[i]
+  return Array.from({ length: 30 }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / 30, a[1] + ((b[1] - a[1]) * k) / 30] as XY)
+}).concat([corners[corners.length - 1]])
+
+describe('reconnaissance de formes', () => {
+  it('droite', () => expect(recognize(path([[0, 0], [200, 90]]))?.kind).toBe('line'))
+  it('rectangle', () => expect(recognize(path([[0, 0], [200, 0], [200, 100], [0, 100], [0, 0]]))?.kind).toBe('rect'))
+  it('triangle', () => expect(recognize(path([[0, 0], [200, 0], [100, 150], [0, 0]]))?.kind).toBe('polygon'))
+  it('cercle', () => expect(recognize(Array.from({ length: 80 }, (_, i) => [100 * Math.cos(i / 12.6), 100 * Math.sin(i / 12.6)] as XY))?.kind).toBe('ellipse'))
+  it("laisse l'écriture intacte", () => expect(recognize(path([[0, 0], [20, 60], [40, 5], [60, 60], [80, 0]]))).toBeNull())
+})
+
+describe('outils', () => {
+  it('lasso', () => {
+    const els = [{ id: 'a', type: 'shape' as const, kind: 'line' as const, color: '#000', size: 1, pts: [[10, 10], [20, 20]] as XY[] }]
+    expect(lassoSelect(els, [[0, 0], [30, 0], [30, 30], [0, 30]])).toEqual(['a'])
+    expect(lassoSelect(els, [[50, 50], [60, 50], [60, 60]])).toEqual([])
+  })
+  it('repère de la règle réversible', () => {
+    const r = { x: 50, y: 70, angle: 0.6 }
+    const [x, y] = rulerWorld(r, ...rulerLocal(r, [123, 45]))
+    expect(x).toBeCloseTo(123); expect(y).toBeCloseTo(45)
+  })
+})
+
+describe('sauvegarde et recherche', () => {
+  const page = { ...newPage('n'), updatedAt: 1, title: 'Résistance des matériaux' }
+  const lib: Library = { folders: [], pages: [page], notebooks: [{ id: 'n', name: 'Statique', folderId: null, favorite: false, pageIds: [page.id], updatedAt: 1 }] }
+  it('recherche sans accents', () => expect(search(lib, 'resistance')).toHaveLength(1))
+  it("l'import ne supprime rien et garde le plus récent", () => {
+    const other = { ...newPage('n'), updatedAt: 2 }
+    const incoming: Library = { folders: [], pages: [{ ...page, title: 'ancien', updatedAt: 0 }, other], notebooks: [{ ...lib.notebooks[0], pageIds: [other.id], updatedAt: 9 }] }
+    const m = mergeLibrary(lib, incoming)
+    expect(m.pages.map((p) => p.title)).toContain('Résistance des matériaux')
+    expect([...m.notebooks[0].pageIds].sort()).toEqual([page.id, other.id].sort())
+  })
+  it('refuse un fichier étranger', () => expect(() => parseBackup('{"a":1}')).toThrow())
+})

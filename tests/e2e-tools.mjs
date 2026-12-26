@@ -1,0 +1,75 @@
+// Outils de structures, rappel de sauvegarde, installation et usage hors connexion.
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { readFileSync, existsSync } from 'node:fs'
+import { createServer } from 'node:http'
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH ?? 'playwright')
+const out = process.env.SHOTS
+const types = { html: 'text/html; charset=utf-8', js: 'text/javascript', png: 'image/png', svg: 'image/svg+xml', webmanifest: 'application/manifest+json' }
+const server = createServer((q, r) => {
+  const name = q.url.split('?')[0].slice(1) || 'index.html', file = new URL('../dist/' + name, import.meta.url)
+  if (name.includes('..') || !existsSync(file)) return r.writeHead(404).end()
+  r.setHeader('content-type', types[name.split('.').pop()]).end(readFileSync(file))
+}).listen(0)
+const browser = await chromium.launch()
+const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true })
+const page = await context.newPage()
+const errors = []; page.on('pageerror', (e) => errors.push(e.message))
+await page.goto(`http://localhost:${server.address().port}/`)
+await page.getByText('✓ Enregistré').waitFor()
+
+const dialog = page.getByRole('dialog')
+const click = (name) => dialog.getByRole('button', { name, exact: true }).click()
+const tool = async (name) => {
+  if (!(await page.locator('aside').isVisible())) await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.getByRole('button', { name: 'Outils', exact: true }).click()
+  await page.getByRole('menuitem', { name }).click()
+}
+const fill = (label, v) => dialog.getByLabel(label, { exact: true }).fill(v)
+const report = () => page.getByTestId('report').innerText()
+
+await tool(/Sections/)
+await dialog.getByLabel('Forme').selectOption('I')
+await fill('Largeur b', '100'); await fill('Hauteur h', '200'); await fill('Âme tw', '6'); await fill('Semelle tf', '9')
+await click('Calculer')
+assert.match(await report(), /Ix = 1.?944 cm⁴/)
+if (out) await page.screenshot({ path: `${out}/t-section.png` })
+await click('Insérer dans la page')
+
+await tool(/hyperstatique/)
+await fill('Longueur totale', '8'); await fill('Appuis', '0 a\n4 a\n8 a'); await fill('Charges', 'q 10 0 8')
+await fill('Module E', '210')
+await dialog.getByRole('button', { name: /dernière section/ }).click()
+await click('Calculer')
+assert.match(await report(), /x = 4 m : R = 50 kN/)
+if (out) await page.screenshot({ path: `${out}/t-continue.png` })
+await click('Nouvelle page')
+
+await tool(/Treillis/)
+await fill('Nœuds', '0 0\n4 0\n2 2'); await fill('Barres', '1 2\n2 3\n1 3'); await fill('Appuis', '1 a\n2 rh'); await fill('Charges', '3 0 10')
+await click('Calculer')
+assert.match(await report(), /barre 1-2 : N = 5 kN \(traction\)/)
+await dialog.getByAltText('Aperçu').scrollIntoViewIfNeeded()
+if (out) await page.screenshot({ path: `${out}/t-treillis.png` })
+await click('Nouvelle page')
+
+// Rappel de sauvegarde, puis disparition après une sauvegarde.
+const reminder = page.locator('.reminder')
+await reminder.waitFor()
+const [download] = await Promise.all([page.waitForEvent('download'), reminder.getByRole('button', { name: 'Sauvegarder' }).click()])
+assert.match(download.suggestedFilename(), /^civil-notes-.*\.json$/)
+await reminder.waitFor({ state: 'detached' })
+
+// Hors connexion : l'application redémarre avec les notes.
+await page.evaluate(() => navigator.serviceWorker.ready)
+await page.getByText('✓ Enregistré').waitFor()
+await context.setOffline(true)
+await new Promise((r) => server.close(r))
+await page.reload()
+await page.getByText('✓ Enregistré').waitFor()
+await page.getByTestId('canvas').waitFor()
+assert.match(await page.getByTestId('pageno').innerText(), /Page \d \/ 3/)
+assert.deepEqual(errors, [])
+console.log('E2E outils et hors connexion : OK')
+await browser.close()
+server.closeAllConnections()

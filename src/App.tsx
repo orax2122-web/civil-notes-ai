@@ -1,0 +1,753 @@
+import { useEffect, useRef, useState } from 'react'
+import { Canvas, type CanvasHandle, type Settings, type Tool } from './Canvas'
+import { diff, load, write } from './db'
+import { DEFAULT_PAPER, MM, TEMPLATES, mergeLibrary, newPage, parseBackup, search, uid, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
+import { saveFile } from './files'
+import { exportPdf, pngBytes } from './export'
+import { addAsset, preparePhoto, readPdf } from './assets'
+import { makeBackup, restoreAssets } from './backup'
+import { ImageEditor } from './ImageEditor'
+import { Calculator } from './Calculator'
+import { backupAge, canShare, lastBackup, markBackup, needsBackup, shareFile } from './safety'
+import { ToolDialog, type Result, type ToolKind } from './eng/Tools'
+import { SheetView, decodeText, isCsv } from './SheetView'
+import { getAsset } from './db'
+import { renderDocx } from './office/docx'
+import { renderPptx } from './office/pptx'
+import { readCsv, readXlsx } from './office/xlsx'
+import { sheetPages } from './office/sheetpages'
+import { Diagnostic } from './Diagnostic'
+
+const COLORS = ['#111827', '#1d4ed8', '#dc2626', '#15803d', '#7c3aed', '#facc15']
+const TOOLS: [Tool, string, string][] = [
+  ['ball', '🖊', 'Stylo'], ['fountain', '✒️', 'Stylo plume'], ['pencil', '✏️', 'Crayon'], ['highlighter', '🖍', 'Surligneur'],
+  ['eraser', '🧽', 'Gomme'], ['lasso', '➰', 'Sélection'], ['line', '╱', 'Droite'], ['rect', '▭', 'Rectangle'], ['ellipse', '◯', 'Ellipse'],
+  ['text', 'T', 'Texte'], ['comment', '💬', 'Commentaire'], ['hand', '✋', 'Déplacer la page'],
+]
+const SIZES: [number, string][] = [[1.5, 'Très fin'], [2.5, 'Fin'], [4, 'Moyen'], [7, 'Épais']]
+const FORMATS: Record<string, [number, number]> = { A5: [148, 210], A4: [210, 297], A3: [297, 420], Lettre: [216, 279] }
+
+type Dialog =
+  | { kind: 'name'; title: string; value: string; ok(v: string): void }
+  | { kind: 'confirm'; title: string; ok(): void }
+  | { kind: 'paper' }
+  | { kind: 'saveas' }
+  | { kind: 'sheetmode'; name: string; choose(mode: 'pdf' | 'table' | null): void }
+  | { kind: 'comment'; at: [number, number]; old?: Element }
+  | { kind: 'pdftext'; text: string; title?: string }
+  | null
+
+function firstLibrary(): Library {
+  const id = uid(), page = newPage(id)
+  return { folders: [], pages: [page], notebooks: [{ id, name: 'Mon premier cahier', folderId: null, favorite: false, pageIds: [page.id], updatedAt: Date.now() }] }
+}
+
+const pref = <T,>(key: string, fallback: T): T => {
+  try { return JSON.parse(localStorage.getItem('cn:' + key)!) ?? fallback } catch { return fallback }
+}
+const setPref = (key: string, v: unknown) => { try { localStorage.setItem('cn:' + key, JSON.stringify(v)) } catch { /* facultatif */ } }
+
+export default function App() {
+  const [lib, setLib] = useState<Library | null>(null)
+  const libRef = useRef<Library>({ folders: [], notebooks: [], pages: [] })
+  const [pageId, setPageId] = useState<string>(pref('page', ''))
+  const [status, setStatus] = useState<'ok' | 'saving' | 'error'>('ok')
+  const [settings, setSettings] = useState<Settings>(() => ({ tool: 'ball', color: COLORS[0], size: 2.5, finger: true, autoShape: true, ruler: false, ...pref('settings', {}) }))
+  const [dark, setDark] = useState<boolean>(() => pref('dark', matchMedia('(prefers-color-scheme: dark)').matches))
+  const [side, setSide] = useState(() => innerWidth > 900)
+  const [query, setQuery] = useState('')
+  const [dialog, setDialog] = useState<Dialog>(null)
+  const [selected, setSelected] = useState(0)
+  const [notice, setNotice] = useState('')
+  const [diag, setDiag] = useState(false)
+  const [calc, setCalc] = useState(false)
+  const [backedUp, setBackedUp] = useState(lastBackup)
+  const [remind, setRemind] = useState(true)
+  const [tool, setTool] = useState<ToolKind | null>(null)
+  const [tab, setTab] = useState<'file' | 'tools' | 'books'>('books')
+  const [editImage, setEditImage] = useState<ImageElement | null>(null)
+  const photoInput = useRef<HTMLInputElement>(null)
+  const imageInput = useRef<HTMLInputElement>(null)
+  const lastPen = useRef<Tool>('ball')
+  const officeInput = useRef<HTMLInputElement>(null)
+  const history = useRef(new Map<string, { undo: Element[][]; redo: Element[][] }>())
+  const canvas = useRef<CanvasHandle>(null)
+  const file = useRef<HTMLInputElement>(null)
+  const pending = useRef(0)
+
+  /** Toute modification passe ici : mise à jour de l'écran puis écriture immédiate sur l'appareil. */
+  function mutate(fn: (l: Library) => Library) {
+    const prev = libRef.current, next = fn(prev)
+    libRef.current = next
+    setLib(next)
+    const changes = diff(prev, next)
+    pending.current++
+    setStatus('saving')
+    // Les transactions IndexedDB s'exécutent dans leur ordre de création : pas besoin de file d'attente.
+    write(changes).then(
+      () => { if (!--pending.current) setStatus((s) => (s === 'error' ? s : 'ok')) },
+      () => { pending.current--; setStatus('error') },
+    )
+  }
+
+  useEffect(() => {
+    let stop = false
+    load().then(
+      (l) => {
+        if (stop) return
+        if (l.notebooks.length) { libRef.current = l; setLib(l) } else mutate(() => firstLibrary())
+        navigator.storage?.persist?.().catch(() => {})
+      },
+      () => { if (!stop) { libRef.current = firstLibrary(); setLib(libRef.current); setStatus('error') } },
+    )
+    return () => { stop = true }
+  }, [])
+
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (pending.current) e.preventDefault() }
+    addEventListener('beforeunload', warn)
+    return () => removeEventListener('beforeunload', warn)
+  }, [])
+
+  useEffect(() => { setPref('settings', settings) }, [settings])
+  useEffect(() => { setPref('dark', dark); document.documentElement.dataset.theme = dark ? 'dark' : 'light' }, [dark])
+  useEffect(() => { if (pageId) setPref('page', pageId) }, [pageId])
+
+  const page = lib?.pages.find((p) => p.id === pageId) ?? lib?.pages.find((p) => p.id === lib.notebooks[0]?.pageIds[0])
+  const notebook = lib?.notebooks.find((n) => n.id === page?.notebookId)
+
+  const patchPage = (id: string, patch: Partial<Page>) => mutate((l) => ({ ...l, pages: l.pages.map((p) => (p.id === id ? { ...p, ...patch, updatedAt: Date.now() } : p)) }))
+  const patchNotebook = (id: string, patch: Partial<Notebook>) => mutate((l) => ({ ...l, notebooks: l.notebooks.map((n) => (n.id === id ? { ...n, ...patch, updatedAt: Date.now() } : n)) }))
+  const patchFolder = (id: string, patch: Partial<Folder>) => mutate((l) => ({ ...l, folders: l.folders.map((f) => (f.id === id ? { ...f, ...patch, updatedAt: Date.now() } : f)) }))
+
+  function changeElements(elements: Element[], id = page?.id) {
+    const page = libRef.current.pages.find((p) => p.id === id)
+    if (!page) return
+    const h = history.current.get(page.id) ?? { undo: [], redo: [] }
+    h.undo = [...h.undo.slice(-99), page.elements]; h.redo = []
+    history.current.set(page.id, h)
+    patchPage(page.id, { elements })
+  }
+
+  function step(from: 'undo' | 'redo') {
+    const h = page && history.current.get(page.id)
+    const next = h?.[from].pop()
+    if (!page || !h || !next) return
+    h[from === 'undo' ? 'redo' : 'undo'].push(page.elements)
+    canvas.current?.deselect()
+    patchPage(page.id, { elements: next })
+  }
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).matches('input,textarea,select') || dialog) return
+      const k = e.key.toLowerCase()
+      if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); step(e.shiftKey ? 'redo' : 'undo') }
+      else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); step('redo') }
+      else if (k === 'delete' || k === 'backspace') canvas.current?.remove()
+      else if (!e.ctrlKey && !e.metaKey) {
+        const tool = ({ p: 'ball', h: 'highlighter', e: 'eraser', s: 'lasso', t: 'text' } as Record<string, Tool>)[k]
+        if (tool) setSettings((s) => ({ ...s, tool }))
+      }
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  })
+
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => setNotice(''), 5000)
+    return () => clearTimeout(t)
+  }, [notice])
+
+  if (!lib || !page || !notebook) return <p className="loading">Chargement…</p>
+
+  const index = notebook.pageIds.indexOf(page.id)
+  const open = (id: string) => { setPageId(id); setQuery(''); if (innerWidth <= 900) setSide(false) }
+  const ask = (title: string, value: string, ok: (v: string) => void) => setDialog({ kind: 'name', title, value, ok })
+
+  function addFolder(parentId: string | null) {
+    ask(parentId ? 'Nouveau sous-dossier' : 'Nouveau dossier', '', (name) =>
+      mutate((l) => ({ ...l, folders: [...l.folders, { id: uid(), name, parentId, updatedAt: Date.now() }] })))
+  }
+  function addNotebook(folderId: string | null) {
+    ask('Nouveau cahier', '', (name) => {
+      const id = uid(), p = newPage(id, page!.paper)
+      mutate((l) => ({ ...l, pages: [...l.pages, p], notebooks: [...l.notebooks, { id, name, folderId, favorite: false, pageIds: [p.id], updatedAt: Date.now() }] }))
+      open(p.id)
+    })
+  }
+  function deleteNotebook(n: Notebook) {
+    if (lib!.notebooks.length === 1) return setNotice('Impossible de supprimer le dernier cahier.')
+    setDialog({ kind: 'confirm', title: `Supprimer définitivement « ${n.name} » et ses ${n.pageIds.length} page(s) ?`, ok: () =>
+      mutate((l) => ({ ...l, notebooks: l.notebooks.filter((x) => x.id !== n.id), pages: l.pages.filter((p) => p.notebookId !== n.id) })) })
+  }
+  function deleteFolder(f: Folder) {
+    setDialog({ kind: 'confirm', title: `Supprimer le dossier « ${f.name} » ? Son contenu sera déplacé au niveau supérieur.`, ok: () =>
+      mutate((l) => ({
+        ...l,
+        folders: l.folders.filter((x) => x.id !== f.id).map((x) => (x.parentId === f.id ? { ...x, parentId: f.parentId, updatedAt: Date.now() } : x)),
+        notebooks: l.notebooks.map((n) => (n.folderId === f.id ? { ...n, folderId: f.parentId, updatedAt: Date.now() } : n)),
+      })) })
+  }
+  function insertPage(p: Page, at: number) {
+    mutate((l) => ({
+      ...l, pages: [...l.pages, p],
+      notebooks: l.notebooks.map((n) => (n.id === p.notebookId ? { ...n, pageIds: [...n.pageIds.slice(0, at), p.id, ...n.pageIds.slice(at)], updatedAt: Date.now() } : n)),
+    }))
+    open(p.id)
+  }
+  function deletePage() {
+    if (notebook!.pageIds.length === 1) return setNotice('Un cahier garde au moins une page.')
+    setDialog({ kind: 'confirm', title: `Supprimer définitivement la page ${index + 1} ?`, ok: () => {
+      const rest = notebook!.pageIds.filter((id) => id !== page!.id)
+      mutate((l) => ({
+        ...l, pages: l.pages.filter((p) => p.id !== page!.id),
+        notebooks: l.notebooks.map((n) => (n.id === notebook!.id ? { ...n, pageIds: rest, updatedAt: Date.now() } : n)),
+      }))
+      open(rest[Math.min(index, rest.length - 1)])
+    } })
+  }
+  function reorder(delta: number) {
+    const ids = [...notebook!.pageIds], j = index + delta
+    if (j < 0 || j >= ids.length) return
+    ;[ids[index], ids[j]] = [ids[j], ids[index]]
+    patchNotebook(notebook!.id, { pageIds: ids })
+  }
+  function movePage(target: string) {
+    if (notebook!.pageIds.length === 1) return setNotice('Ajoutez d’abord une page : un cahier ne peut pas rester vide.')
+    mutate((l) => ({
+      ...l,
+      pages: l.pages.map((p) => (p.id === page!.id ? { ...p, notebookId: target, updatedAt: Date.now() } : p)),
+      notebooks: l.notebooks.map((n) =>
+        n.id === notebook!.id ? { ...n, pageIds: n.pageIds.filter((id) => id !== page!.id), updatedAt: Date.now() }
+        : n.id === target ? { ...n, pageIds: [...n.pageIds, page!.id], updatedAt: Date.now() } : n),
+    }))
+  }
+
+  const json = (name: string, blob: Blob) => saveFile(`${name}.json`, blob)
+
+  const backupName = () => `civil-notes-${new Date().toISOString().slice(0, 10)}`
+  const backupDone = () => { markBackup(); setBackedUp(Date.now()) }
+  async function exportBackup() {
+    try {
+      const message = await json(backupName(), await makeBackup(libRef.current))
+      // Un export annulé ne compte pas comme une sauvegarde.
+      if (/^(Fichier enregistré|Téléchargement lancé)/.test(message)) backupDone()
+      setNotice(message)
+    } catch { setNotice("La sauvegarde a échoué.") }
+  }
+  async function shareBackup() {
+    try {
+      await navigator.share({ files: [shareFile(backupName(), await makeBackup(libRef.current))], title: 'Sauvegarde Civil Notes' })
+      backupDone(); setNotice('Sauvegarde envoyée.')
+    } catch (e) {
+      // Android exige que le partage suive immédiatement le toucher : on retombe sur le téléchargement.
+      if ((e as Error).name !== 'AbortError') await exportBackup()
+    }
+  }
+  async function importBackup(f: File) {
+    try {
+      const text = await f.text()
+      const incoming = parseBackup(text)
+      await restoreAssets(text) // les fichiers d'abord, pour que les pages les trouvent
+      mutate((l) => mergeLibrary(l, incoming))
+      history.current.clear()
+      setNotice(`Sauvegarde importée : ${incoming.pages.length} page(s). Rien n'a été supprimé.`)
+    } catch (e) {
+      setNotice(e instanceof SyntaxError ? 'Fichier illisible.' : (e as Error).message)
+    }
+  }
+
+  async function saveAs(rawName: string, format: string) {
+    const name = rawName.replace(/[\\/:*?"<>|]+/g, '-').trim() || notebook!.name
+    const pages = notebook!.pageIds.map((id) => libRef.current.pages.find((p) => p.id === id)!)
+    const current = libRef.current.pages.find((p) => p.id === page!.id)!
+    try {
+      if (format === 'copy') {
+        const id = uid()
+        const copies = pages.map((p) => ({ ...p, id: uid(), notebookId: id, updatedAt: Date.now() }))
+        mutate((l) => ({ ...l, pages: [...l.pages, ...copies], notebooks: [...l.notebooks, { ...notebook!, id, name, favorite: false, pageIds: copies.map((p) => p.id), updatedAt: Date.now() }] }))
+        open(copies[index].id)
+        setNotice(`Copie créée : « ${name} ». Vous travaillez maintenant dans la copie.`)
+      } else if (format === 'png') {
+        setNotice(await saveFile(`${name}.png`, new Blob([await pngBytes(current)], { type: 'image/png' })))
+      } else if (format === 'cn') {
+        setNotice(await json(name, await makeBackup({ folders: [], notebooks: [{ ...notebook!, name, folderId: null }], pages })))
+      } else {
+        setNotice('Préparation du PDF…')
+        const data = await exportPdf(format === 'pdf-page' ? [current] : pages)
+        setNotice(await saveFile(`${name}.pdf`, new Blob([data as BlobPart], { type: 'application/pdf' })))
+      }
+    } catch (e) {
+      console.error(e)
+      setNotice("L'enregistrement a échoué.")
+    }
+  }
+
+  async function insertImage(f: File) {
+    const target = page!.id
+    try {
+      const photo = await preparePhoto(f)
+      const asset = await addAsset(f.name || 'photo.jpg', 'image/jpeg', photo.data)
+      const p = libRef.current.pages.find((x) => x.id === target)!
+      const W = p.paper.width * MM, H = p.paper.height * MM
+      const k = Math.min((W * 0.7) / photo.w, (H * 0.6) / photo.h)
+      const el: ImageElement = { id: uid(), type: 'image', color: '', size: 0, asset: asset.id, x: (W - photo.w * k) / 2, y: H * 0.08, w: photo.w * k, h: photo.h * k, rotate: 0, crop: { l: 0, t: 0, r: 0, b: 0 }, brightness: 1 }
+      changeElements([...p.elements, el], target)
+      setSettings((s) => ({ ...s, tool: 'lasso' }))
+      setTimeout(() => canvas.current?.select([el.id]), 0)
+    } catch {
+      setNotice("Cette image ne peut pas être lue.")
+    }
+  }
+
+  /** Place le résultat d'un outil sous le contenu existant, ou sur une nouvelle page. */
+  async function insertResult(r: Result, onNewPage: boolean) {
+    let target = libRef.current.pages.find((x) => x.id === page!.id)!
+    const blank = onNewPage || !!target.sheet
+    if (blank) target = newPage(notebook!.id, { ...DEFAULT_PAPER, template: 'blank' })
+    const W = target.paper.width * MM, H = target.paper.height * MM
+    const added: Element[] = []
+    let w = 0, h = 0
+    if (r.image) {
+      const blob = await new Promise<Blob>((ok) => r.image!.toBlob((b) => ok(b!), 'image/png'))
+      const asset = await addAsset(`${r.name}.png`, 'image/png', await blob.arrayBuffer())
+      const k = Math.min((W * 0.85) / r.image.width, (H * 0.85) / r.image.height)
+      w = r.image.width * k; h = r.image.height * k
+    added.push({ id: uid(), type: 'image', color: '', size: 0, asset: asset.id, x: (W - w) / 2, y: 0, w, h, rotate: 0, crop: { l: 0, t: 0, r: 0, b: 0 }, brightness: 1 })
+    }
+    // Sous le dernier résultat texte ou image de la page, sans sortir de la feuille.
+    const bottom = Math.max(40, ...target.elements.map((e) => (e.type === 'image' ? e.y + e.h + 16 : e.type === 'text' ? e.y + e.text.split('\n').length * e.size * 1.3 + 8 : 40)))
+    const y = Math.min(bottom, Math.max(40, H - h - 20))
+    for (const e of added) if (e.type === 'image') e.y = y
+    // La note de calcul d'une poutre va sur sa propre page, sous le schéma s'il y a la place.
+    // Les longues lignes sont repliées : le texte d'une page ne revient pas seul à la ligne.
+    const body = r.text?.split('\n').map((l) => l.replace(/(.{1,92})(\s+|$)/g, '$1\n    ').trimEnd()).join('\n')
+    const size = 15, lines = body?.split('\n').length ?? 0, textHeight = lines * size * 1.3
+    const fits = !r.image || y + h + 12 + textHeight <= H
+    const note: Element | null = body ? { id: uid(), type: 'text', color: '#111827', size, x: 40, y: r.image ? (fits ? y + h + 12 : 40) : Math.min(bottom, H - textHeight - 20), text: body } : null
+    if (note && fits) added.push(note)
+    if (blank) {
+      target = { ...target, elements: added }
+      insertPage(target, index + 1)
+    } else changeElements([...target.elements, ...added], target.id)
+    if (note && !fits) {
+      const next = { ...newPage(notebook!.id, target.paper), elements: [note] }
+      insertPage(next, index + (blank ? 2 : 1))
+      open(target.id)
+    }
+    setTool(null)
+    setNotice(note && !fits ? 'Schéma inséré, note de calcul sur la page suivante.' : 'Résultat inséré. Déplacez-le avec l’outil Sélection.')
+  }
+
+  async function importPdfs(files: File[]) {
+    for (const f of files) {
+      setNotice(`Importation de ${f.name}…`)
+      try {
+        const data = await f.arrayBuffer()
+        const info = await readPdf(data)
+        const asset = await addAsset(f.name, 'application/pdf', data)
+        const id = uid()
+        const pages: Page[] = info.map((x, i) => ({ ...newPage(id, { ...DEFAULT_PAPER, template: 'blank', width: x.width, height: x.height, margin: 0 }), pdf: { asset: asset.id, index: i, text: x.text } }))
+        const name = f.name.replace(/\.pdf$/i, '')
+        mutate((l) => ({ ...l, pages: [...l.pages, ...pages], notebooks: [...l.notebooks, { id, name, folderId: null, favorite: false, pageIds: pages.map((p) => p.id), updatedAt: Date.now() }] }))
+        open(pages[0].id)
+        setNotice(`${name} : ${pages.length} page(s) importée(s). L'original est conservé.`)
+      } catch (e) {
+        console.error(e)
+        setNotice((e as Error).name === 'PasswordException' ? `${f.name} est protégé par un mot de passe.` : `Impossible d'importer ${f.name}.`)
+      }
+    }
+  }
+
+  function addNotebookWith(name: string, make: (notebookId: string) => Page[]) {
+    const id = uid(), pages = make(id)
+    mutate((l) => ({ ...l, pages: [...l.pages, ...pages], notebooks: [...l.notebooks, { id, name, folderId: null, favorite: false, pageIds: pages.map((p) => p.id), updatedAt: Date.now() }] }))
+    open(pages[0].id)
+  }
+
+  const askSheetMode = (name: string) => new Promise<'pdf' | 'table' | null>((resolve) =>
+    setDialog({ kind: 'sheetmode', name, choose: (mode) => { setDialog(null); resolve(mode) } }))
+
+  async function importOffice(files: File[]) {
+    for (const f of files) {
+      const ext = f.name.split('.').pop()!.toLowerCase(), name = f.name.replace(/\.\w+$/, '')
+      if (ext === 'pdf') { await importPdfs([f]); continue }
+      if (['doc', 'xls', 'ppt'].includes(ext)) { setNotice(`Ancien format .${ext} : ouvrez-le dans Office et enregistrez-le en .${ext}x, puis réimportez.`); continue }
+      if (!['docx', 'pptx', 'xlsx', 'csv'].includes(ext)) { setNotice(`Format non pris en charge : ${f.name}`); continue }
+      const isSheet = ext === 'xlsx' || ext === 'csv'
+      const mode = isSheet ? await askSheetMode(f.name) : null
+      if (isSheet && !mode) continue
+      setNotice(`Importation de ${f.name}…`)
+      try {
+        const data = await f.arrayBuffer()
+        const sheets = !isSheet ? [] : ext === 'csv' ? [readCsv(decodeText(data))] : await readXlsx(data)
+        const rendered = isSheet ? (mode === 'pdf' ? await sheetPages(sheets, setNotice) : null) : await (ext === 'docx' ? renderDocx : renderPptx)(data, setNotice)
+        const source = await addAsset(f.name, 'application/octet-stream', data)
+        if (!rendered) {
+          const text = sheets.flatMap((s) => [...s.cells.values()].map((c) => c.v)).join(' ').slice(0, 200_000)
+          addNotebookWith(name, (id) => [{ ...newPage(id), title: f.name, sheet: { source: source.id, name: f.name, text, edits: {}, comments: {} } }])
+        } else {
+          const bgs: NonNullable<Page['bg']>[] = []
+          for (const [i, r] of rendered.entries()) {
+            const image = await addAsset(`${name}-${i + 1}.jpg`, 'image/jpeg', r.jpeg)
+            bgs.push({ asset: image.id, source: source.id, name: f.name, width: r.width, height: r.height, text: r.text, notes: r.notes })
+          }
+          // PowerPoint : un espace ligné sous chaque diapositive pour prendre des notes.
+          addNotebookWith(name, (id) => bgs.map((bg) => ({ ...newPage(id, { ...DEFAULT_PAPER, template: ext === 'pptx' ? 'lined' : 'blank', width: bg.width, height: ext === 'pptx' ? bg.height * 1.6 : bg.height, margin: ext === 'pptx' ? 10 : 0 }), bg })))
+        }
+        setNotice(`${f.name} importé. L'original est conservé intact.`)
+      } catch (e) {
+        console.error(e)
+        setNotice(`Importation impossible : ${(e as Error).message}`)
+      }
+    }
+  }
+
+  async function exportOriginal(source: string, name: string) {
+    const a = await getAsset(source)
+    if (a) setNotice(await saveFile(name, new Blob([a.data])))
+  }
+
+  const folderPath = (f: Folder): string => {
+    const parent = lib.folders.find((x) => x.id === f.parentId)
+    return parent ? `${folderPath(parent)} / ${f.name}` : f.name
+  }
+
+  const notebookRow = (n: Notebook) => (
+    <div key={n.id} className={'row' + (n.id === notebook.id ? ' active' : '')}>
+      <button className="name" onClick={() => open(n.pageIds[0])}>📓 {n.name} <small>{n.pageIds.length}</small></button>
+      <button aria-label={`Favori ${n.name}`} aria-pressed={n.favorite} onClick={() => patchNotebook(n.id, { favorite: !n.favorite })}>{n.favorite ? '★' : '☆'}</button>
+    </div>
+  )
+  const tree = (parentId: string | null) => (
+    <>
+      {lib.folders.filter((f) => f.parentId === parentId).map((f) => (
+        <details key={f.id} open>
+          <summary>📁 {f.name}</summary>
+          <div className="folder-actions">
+            <button onClick={() => addNotebook(f.id)}>+ cahier</button>
+            <button onClick={() => addFolder(f.id)}>+ dossier</button>
+            <button onClick={() => ask('Renommer le dossier', f.name, (name) => patchFolder(f.id, { name }))}>Renommer</button>
+            <button onClick={() => deleteFolder(f)}>Supprimer</button>
+          </div>
+          <div className="nested">{tree(f.id)}</div>
+        </details>
+      ))}
+      {lib.notebooks.filter((n) => n.folderId === parentId).map(notebookRow)}
+    </>
+  )
+
+  const results = search(lib, query)
+  const favPages = lib.pages.filter((p) => p.favorite)
+  const favBooks = lib.notebooks.filter((n) => n.favorite)
+  const set = (patch: Partial<Settings>) => { setSettings((s) => ({ ...s, ...patch })); if (patch.tool && patch.tool !== 'lasso') canvas.current?.deselect() }
+
+  return (
+    <div className="app">
+      <header>
+        <button aria-label="Menu" aria-expanded={side} onClick={() => { if (!side) setTab('file'); setSide(!side) }}>☰</button>
+        <strong className="brand">Civil Notes AI</strong>
+        <input className="title" aria-label="Titre de la page" placeholder={`${notebook.name} · page ${index + 1}`} value={page.title} onChange={(e) => patchPage(page.id, { title: e.target.value })} />
+        <span className={'status ' + status} role="status">{status === 'ok' ? '✓ Enregistré' : status === 'saving' ? 'Enregistrement…' : '⚠ Non enregistré'}</span>
+        <button aria-label="Favori page" aria-pressed={page.favorite} onClick={() => patchPage(page.id, { favorite: !page.favorite })}>{page.favorite ? '★' : '☆'}</button>
+        <button aria-label="Modèle de page" onClick={() => (page.pdf || page.bg || page.sheet ? setNotice('Le format d’une page importée ne se change pas.') : setDialog({ kind: 'paper' }))}>▦</button>
+        <button aria-label="Mode clair ou sombre" onClick={() => setDark(!dark)}>{dark ? '☀️' : '🌙'}</button>
+      </header>
+
+      <input ref={photoInput} data-testid="photo-input" type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = '' }} />
+      <input ref={imageInput} data-testid="image-input" type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = '' }} />
+      <input ref={officeInput} data-testid="office-input" type="file" accept=".docx,.xlsx,.pptx,.csv,.doc,.xls,.ppt,.pdf" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; importOffice(f) }} />
+      <input ref={file} type="file" accept=".json,.txt,application/json,text/plain" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importBackup(f); e.target.value = '' }} />
+
+      {remind && status !== 'error' && needsBackup(lib, backedUp) && (
+        <div className="reminder">
+          <span>Dernière sauvegarde : {backupAge(backedUp)}. Vos notes ne sont que sur cet appareil.</span>
+          <button className="primary" onClick={exportBackup}>Sauvegarder</button>
+          <button onClick={() => setRemind(false)}>Plus tard</button>
+        </div>
+      )}
+      {status === 'error' && <div className="banner">Le stockage de l’appareil est indisponible : vos notes seront perdues à la fermeture. Exportez une sauvegarde.</div>}
+
+      <nav className="tools" aria-label="Outils" hidden={!!page.sheet}>
+        {TOOLS.map(([t, icon, label]) => (
+          <button key={t} title={label} aria-label={label} aria-pressed={settings.tool === t} onClick={() => set({ tool: t })}>{icon}</button>
+        ))}
+        <span className="sep" />
+        {COLORS.map((c) => (
+          <button key={c} className="swatch" style={{ background: c }} aria-label={`Couleur ${c}`} aria-pressed={settings.color === c} onClick={() => { set({ color: c }); if (selected) canvas.current?.recolor(c) }} />
+        ))}
+        <input type="color" aria-label="Autre couleur" value={settings.color} onChange={(e) => set({ color: e.target.value })} />
+        <select aria-label="Épaisseur" value={settings.size} onChange={(e) => set({ size: +e.target.value })}>
+          {SIZES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <span className="sep" />
+        <button aria-label="Annuler" onClick={() => step('undo')}>↶</button>
+        <button aria-label="Rétablir" onClick={() => step('redo')}>↷</button>
+        <button title="Règle" aria-label="Règle" aria-pressed={settings.ruler} onClick={() => set({ ruler: !settings.ruler })}>📏</button>
+        <button title="Maintenir le stylet immobile en fin de trait pour obtenir une forme nette" aria-pressed={settings.autoShape} onClick={() => set({ autoShape: !settings.autoShape })}>Formes auto</button>
+        <button title="Désactivé : le doigt déplace la page, seul le stylet écrit" aria-pressed={settings.finger} onClick={() => set({ finger: !settings.finger })}>Dessin au doigt</button>
+        <span className="sep" />
+        <button aria-label="Zoom arrière" onClick={() => canvas.current?.zoom(1 / 1.25)}>−</button>
+        <button aria-label="Ajuster à l'écran" onClick={() => canvas.current?.fit()}>⤢</button>
+        <button aria-label="Zoom avant" onClick={() => canvas.current?.zoom(1.25)}>+</button>
+      </nav>
+
+      <div className="body">
+        {side && (
+          <aside>
+            <div className="side-tabs">
+              <button aria-pressed={tab === 'file'} onClick={() => setTab('file')}>Fichier</button>
+              <button aria-pressed={tab === 'tools'} onClick={() => setTab('tools')}>Outils</button>
+              <button aria-pressed={tab === 'books'} onClick={() => setTab('books')}>Cahiers</button>
+            </div>
+            {tab === 'file' ? (
+              <div className="menu" role="menu" onClick={(e) => { if (innerWidth <= 900 && (e.target as HTMLElement).closest('[role=menuitem]')) setSide(false) }}>
+                <h2>Créer et ouvrir</h2>
+                <button role="menuitem" onClick={() => addNotebook(null)}>📓 Nouveau cahier</button>
+                <button role="menuitem" onClick={() => officeInput.current!.click()}>📥 Importer un fichier…<small>PDF, Word, Excel, PowerPoint, CSV</small></button>
+                <button role="menuitem" onClick={() => photoInput.current!.click()}>📷 Prendre une photo…</button>
+                <button role="menuitem" onClick={() => imageInput.current!.click()}>🖼 Insérer une image…</button>
+                <h2>Enregistrer</h2>
+                <button role="menuitem" onClick={() => setNotice('Tout est déjà enregistré : la sauvegarde est automatique.')}>💾 Enregistrer</button>
+                <button role="menuitem" onClick={() => setDialog({ kind: 'saveas' })}>📄 Enregistrer sous…<small>PDF, image, copie</small></button>
+                {(page.pdf || page.bg || page.sheet) && <h2>Ce document</h2>}
+                {page.pdf && <button role="menuitem" onClick={() => setDialog({ kind: 'pdftext', text: page.pdf!.text })}>Texte de cette page PDF…</button>}
+                {page.bg && <button role="menuitem" onClick={() => setDialog({ kind: 'pdftext', text: page.bg!.text })}>Texte de cette page…</button>}
+                {page.bg?.notes && <button role="menuitem" onClick={() => setDialog({ kind: 'pdftext', title: 'Notes du présentateur', text: page.bg!.notes! })}>Notes du présentateur…</button>}
+                {(page.bg || page.sheet) && <button role="menuitem" onClick={() => exportOriginal((page.bg ?? page.sheet)!.source, (page.bg ?? page.sheet)!.name)}>Récupérer le fichier d’origine</button>}
+                <h2>Sauvegarde</h2>
+                <p>Vos notes restent sur cet appareil. Dernière sauvegarde : <b data-testid="backup-age">{backupAge(backedUp)}</b>.</p>
+                <button role="menuitem" onClick={exportBackup}>Sauvegarder tous les cahiers</button>
+                {canShare() && <button role="menuitem" onClick={shareBackup}>Envoyer vers Drive ou par courriel…</button>}
+                <button role="menuitem" onClick={() => file.current!.click()}>Restaurer une sauvegarde…</button>
+                <h2>Aide</h2>
+                <button role="menuitem" aria-pressed={diag} onClick={() => { setDiag(!diag); if (!diag) setSide(false) }}>Diagnostic S Pen</button>
+              </div>
+            ) : tab === 'tools' ? (
+              <div className="menu" role="menu" onClick={(e) => { if (innerWidth <= 900 && (e.target as HTMLElement).closest('[role=menuitem]')) setSide(false) }}>
+                <h2>Outils d’ingénierie</h2>
+                <button role="menuitem" onClick={() => setCalc(true)}>🧮 Calculatrice</button>
+                <button role="menuitem" onClick={() => setTool('units')}>📏 Conversion d’unités</button>
+                <button role="menuitem" onClick={() => setTool('equation')}>🟰 Équations<small>Une inconnue ou système linéaire</small></button>
+                <button role="menuitem" onClick={() => setTool('matrix')}>🔢 Matrices</button>
+                <button role="menuitem" onClick={() => setTool('stats')}>📊 Statistiques<small>Moyenne, écart-type, régression</small></button>
+                <button role="menuitem" onClick={() => setTool('integral')}>∫ Intégrale et dérivée</button>
+                <button role="menuitem" onClick={() => setTool('graph')}>📈 Graphique<small>Tracer une à trois fonctions</small></button>
+                <button role="menuitem" onClick={() => setTool('beam')}>🏗 Calcul de poutre<small>Réactions, V, M, flèche</small></button>
+                <button role="menuitem" onClick={() => setTool('continuous')}>🌉 Poutre hyperstatique<small>Continue ou encastrée</small></button>
+                <button role="menuitem" onClick={() => setTool('truss')}>🔺 Treillis<small>Efforts dans les barres</small></button>
+                <button role="menuitem" onClick={() => setTool('section')}>▭ Sections<small>Aire, centre de gravité, inertie</small></button>
+                <p>Tout est calculé sur la tablette, sans connexion.</p>
+              </div>
+            ) : (
+              <>
+            <input type="search" placeholder="Rechercher (titres et texte tapé)" aria-label="Rechercher" value={query} onChange={(e) => setQuery(e.target.value)} />
+            {query ? (
+              <section>
+                {results.length ? results.map((r) => (
+                  <button key={r.page.id} className="result" onClick={() => open(r.page.id)}>
+                    <b>{r.notebook.name}</b> · p. {r.notebook.pageIds.indexOf(r.page.id) + 1}<small>{r.excerpt}</small>
+                  </button>
+                )) : <p>Aucun résultat.</p>}
+              </section>
+            ) : (
+              <>
+                {(favBooks.length > 0 || favPages.length > 0) && (
+                  <section>
+                    <h2>Favoris</h2>
+                    {favBooks.map((n) => <button key={n.id} className="result" onClick={() => open(n.pageIds[0])}>📓 {n.name}</button>)}
+                    {favPages.map((p) => <button key={p.id} className="result" onClick={() => open(p.id)}>★ {p.title || lib.notebooks.find((n) => n.id === p.notebookId)?.name + ' · page'}</button>)}
+                  </section>
+                )}
+                <section>
+                  <h2>Cahiers</h2>
+                  <div className="folder-actions">
+                    <button onClick={() => addNotebook(null)}>+ Cahier</button>
+                    <button onClick={() => addFolder(null)}>+ Dossier</button>
+                  </div>
+                  {tree(null)}
+                </section>
+                <section>
+                  <h2>Cahier ouvert</h2>
+                  <button onClick={() => ask('Renommer le cahier', notebook.name, (name) => patchNotebook(notebook.id, { name }))}>Renommer</button>
+                  <button onClick={() => deleteNotebook(notebook)}>Supprimer</button>
+                  <label>Dossier
+                    <select aria-label="Dossier du cahier" value={notebook.folderId ?? ''} onChange={(e) => patchNotebook(notebook.id, { folderId: e.target.value || null })}>
+                      <option value="">(aucun)</option>
+                      {lib.folders.map((f) => <option key={f.id} value={f.id}>{folderPath(f)}</option>)}
+                    </select>
+                  </label>
+                </section>
+              </>
+            )}
+              </>
+            )}
+          </aside>
+        )}
+        <main>
+          {page.sheet ? (
+            <SheetView key={page.id} sheet={page.sheet} onChange={(sheet) => patchPage(page.id, { sheet })} onNotice={setNotice} />
+          ) : (
+          <Canvas ref={canvas} page={page} settings={settings} onChange={changeElements} onSelection={setSelected}
+            onComment={(at, old) => setDialog({ kind: 'comment', at, old })}
+            onDoubleTap={() => {
+              const erasing = settings.tool === 'eraser'
+              if (!erasing) lastPen.current = settings.tool
+              set({ tool: erasing ? lastPen.current : 'eraser' })
+              setNotice(erasing ? 'Stylo' : 'Gomme')
+            }}
+            onPen={() => { setSettings((s) => ({ ...s, finger: false })); setNotice('S Pen détecté : le doigt déplace maintenant la page.') }} />
+          )}
+          {calc && (
+            <Calculator onClose={() => setCalc(false)} onInsert={page.sheet ? undefined : (text) => {
+              // Placé sous les précédents résultats, comme un brouillon.
+              const lines = page.elements.filter((e) => e.type === 'text' && e.x === 60).length
+              changeElements([...page.elements, { id: uid(), type: 'text', color: '#111827', size: 20, x: 60, y: 60 + lines * 32, text }])
+              setNotice('Résultat inséré. Déplacez-le avec l’outil Sélection.')
+            }} />
+          )}
+          {tool && <ToolDialog kind={tool} onInsert={insertResult} onClose={() => setTool(null)} />}
+          {diag && <Diagnostic onClose={() => setDiag(false)} />}
+          {selected > 0 && (
+            <div className="float">
+              <span>{selected} objet(s)</span>
+              {(() => {
+                const one = selected === 1 && page.elements.find((e) => e.id === canvas.current?.selected()[0])
+                return one && one.type === 'image' ? <button onClick={() => setEditImage(one)}>Retoucher</button> : null
+              })()}
+              <button onClick={() => canvas.current?.duplicate()}>Dupliquer</button>
+              <button onClick={() => canvas.current?.remove()}>Supprimer</button>
+              <button onClick={() => canvas.current?.deselect()}>Fermer</button>
+            </div>
+          )}
+          {notice && <div className="toast" onClick={() => setNotice('')}>{notice} ✕</div>}
+        </main>
+      </div>
+
+      <footer>
+        <button aria-label="Page précédente" disabled={index === 0} onClick={() => open(notebook.pageIds[index - 1])}>‹</button>
+        <span data-testid="pageno">Page {index + 1} / {notebook.pageIds.length}</span>
+        <button aria-label="Page suivante" disabled={index === notebook.pageIds.length - 1} onClick={() => open(notebook.pageIds[index + 1])}>›</button>
+        <span className="sep" />
+        <button onClick={() => insertPage(newPage(notebook.id, page.paper), index + 1)}>+ Page</button>
+        <button onClick={() => insertPage({ ...page, id: uid(), favorite: false, updatedAt: Date.now(), elements: page.elements.map((e) => ({ ...e, id: uid() })) }, index + 1)}>Dupliquer</button>
+        <button aria-label="Avancer la page" onClick={() => reorder(-1)}>⇤</button>
+        <button aria-label="Reculer la page" onClick={() => reorder(1)}>⇥</button>
+        {lib.notebooks.length > 1 && (
+          <select aria-label="Déplacer la page vers" value="" onChange={(e) => movePage(e.target.value)}>
+            <option value="" disabled>Déplacer vers…</option>
+            {lib.notebooks.filter((n) => n.id !== notebook.id).map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
+          </select>
+        )}
+        <button onClick={deletePage}>Supprimer la page</button>
+      </footer>
+
+      {editImage && (
+        <ImageEditor image={editImage} onCancel={() => setEditImage(null)} onApply={(img) => { changeElements(page.elements.map((e) => (e.id === img.id ? img : e))); setEditImage(null) }} />
+      )}
+
+      {dialog && (
+        <div className="overlay" onClick={(e) => e.target === e.currentTarget && (dialog.kind === 'sheetmode' ? dialog.choose(null) : setDialog(null))}>
+          <form className="dialog" role="dialog" aria-modal="true" onSubmit={(e) => {
+            e.preventDefault()
+            if (dialog.kind === 'name') { const v = String(new FormData(e.currentTarget).get('name')).trim(); if (!v) return; dialog.ok(v) }
+            if (dialog.kind === 'confirm') dialog.ok()
+            if (dialog.kind === 'saveas') { const d = new FormData(e.currentTarget); saveAs(String(d.get('name')), String(d.get('format'))) }
+            if (dialog.kind === 'comment') {
+              const text = String(new FormData(e.currentTarget).get('comment')).trim()
+              const old = dialog.old
+              const rest = page.elements.filter((x) => x.id !== old?.id)
+              if (!text) { if (old) changeElements(rest) }
+              else changeElements([...rest, { id: old?.id ?? uid(), type: 'comment', color: '', size: 26, x: old?.type === 'comment' ? old.x : dialog.at[0], y: old?.type === 'comment' ? old.y : dialog.at[1], text }])
+            }
+            setDialog(null)
+          }}>
+            {dialog.kind === 'sheetmode' ? (
+              <>
+                <h2>{dialog.name}</h2>
+                <button type="button" className="choice" onClick={() => dialog.choose('pdf')}><b>Convertir en PDF</b><small>Des pages à annoter. Les cellules ne sont plus modifiables.</small></button>
+                <button type="button" className="choice" onClick={() => dialog.choose('table')}><b>Garder le tableau modifiable</b><small>Cellules, formules et export XLSX.</small></button>
+              </>
+            ) : dialog.kind === 'comment' ? (
+              <>
+                <h2>Commentaire</h2>
+                <textarea name="comment" aria-label="Commentaire" rows={5} autoFocus defaultValue={dialog.old?.type === 'comment' ? dialog.old.text : ''} />
+                <p>Vider le texte supprime le commentaire.</p>
+              </>
+            ) : dialog.kind === 'pdftext' ? (
+              <>
+                <h2>{dialog.title ?? 'Texte de la page'}</h2>
+                <textarea aria-label="Texte extrait" rows={14} readOnly value={dialog.text || 'Aucun texte : ce PDF est probablement une numérisation.'} />
+                <button type="button" onClick={() => navigator.clipboard.writeText(dialog.text).then(() => setNotice('Texte copié.'), () => setNotice('Sélectionnez le texte pour le copier.'))}>Copier</button>
+              </>
+            ) : dialog.kind === 'saveas' ? (
+              <>
+                <h2>Enregistrer sous</h2>
+                <label>Nom<input name="name" aria-label="Nom du fichier" defaultValue={notebook.name} /></label>
+                {page.sheet && <p>Pour un classeur, utilisez « Exporter XLSX » ou « Exporter CSV » au-dessus du tableau.</p>}
+                <label>Format
+                  <select name="format" aria-label="Format" defaultValue={page.sheet ? 'cn' : 'pdf'}>
+                    {!page.sheet && <>
+                      <option value="pdf">PDF – tout le cahier</option>
+                      <option value="pdf-page">PDF – cette page</option>
+                      <option value="png">Image PNG – cette page</option>
+                    </>}
+                    <option value="cn">Fichier Civil Notes (modifiable)</option>
+                    <option value="copy">Copie du cahier dans l’application</option>
+                  </select>
+                </label>
+              </>
+            ) : dialog.kind === 'paper' ? (
+              <PaperForm paper={page.paper} onChange={(paper) => patchPage(page.id, { paper })} />
+            ) : (
+              <>
+                <h2>{dialog.title}</h2>
+                {dialog.kind === 'name' && <input name="name" aria-label="Nom" autoFocus defaultValue={dialog.value} />}
+              </>
+            )}
+            <div className="actions">
+              {dialog.kind !== 'paper' && dialog.kind !== 'pdftext' && <button type="button" onClick={() => (dialog.kind === 'sheetmode' ? dialog.choose(null) : setDialog(null))}>Annuler</button>}
+              <button className="primary" type="submit" hidden={dialog.kind === 'sheetmode'}>{dialog.kind === 'confirm' ? 'Supprimer' : dialog.kind === 'saveas' ? 'Enregistrer' : 'OK'}</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PaperForm({ paper, onChange }: { paper: Paper; onChange(p: Paper): void }) {
+  const set = (patch: Partial<Paper>) => onChange({ ...paper, ...patch })
+  const [w, h] = [paper.width, paper.height]
+  const format = Object.entries(FORMATS).find(([, [a, b]]) => (a === w && b === h) || (a === h && b === w))?.[0] ?? ''
+  const num = (label: string, key: 'width' | 'height' | 'margin', min: number, max: number) => (
+    <label>{label} (mm)
+      <input type="number" key={paper[key]} defaultValue={paper[key]} min={min} max={max}
+        onBlur={(e) => set({ [key]: Math.max(min, Math.min(max, +e.target.value || DEFAULT_PAPER[key])) })} />
+    </label>
+  )
+  return (
+    <>
+      <h2>Modèle de page</h2>
+      <label>Modèle
+        <select aria-label="Modèle" value={paper.template} onChange={(e) => set({ template: e.target.value as Template })}>
+          {Object.entries(TEMPLATES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </label>
+      <label>Format
+        <select value={format} onChange={(e) => { const f = FORMATS[e.target.value]; if (f) set({ width: w > h ? f[1] : f[0], height: w > h ? f[0] : f[1] }) }}>
+          <option value="">Personnalisé</option>
+          {Object.keys(FORMATS).map((k) => <option key={k}>{k}</option>)}
+        </select>
+      </label>
+      <button type="button" onClick={() => set({ width: h, height: w })}>Portrait ↔ paysage</button>
+      {num('Largeur', 'width', 80, 600)}
+      {num('Hauteur', 'height', 80, 600)}
+      {num('Marge', 'margin', 0, 40)}
+      <label>Couleur du papier<input type="color" value={paper.color} onChange={(e) => set({ color: e.target.value })} /></label>
+      <label>Couleur des lignes<input type="color" value={paper.lineColor} onChange={(e) => set({ lineColor: e.target.value })} /></label>
+    </>
+  )
+}
