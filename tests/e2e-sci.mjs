@@ -17,7 +17,7 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 800 
 const page = await context.newPage()
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
-await page.addInitScript(() => { if (localStorage.getItem('cn:home') === null) localStorage.setItem('cn:home', 'false') })
+await page.addInitScript(() => { delete window.showSaveFilePicker; if (localStorage.getItem('cn:home') === null) localStorage.setItem('cn:home', 'false') })
 await page.goto(`http://localhost:${server.address().port}/`)
 await page.getByText('✓ Enregistré').waitFor()
 const out = process.env.SHOTS
@@ -198,10 +198,11 @@ await calc('trigexpand', { Expression: 'sin(2x)' }, /2·sin\(x\)·cos\(x\)/)
 
 // Béton armé : l'utilisateur choisit la norme.
 await page.getByRole('tab', { name: /Béton armé/ }).click()
-assert.match(await page.locator('.sci-module').innerText(), /Choisis la norme/)
+assert.match(await page.locator('.sci-module').innerText(), /Choisis la norme[\s\S]*Eurocodes[\s\S]*BAEL[\s\S]*Version 0\.23/)
 assert.equal(await page.getByRole('button', { name: 'Calculer', exact: true }).count(), 0)
 for (const [norm, expected] of [['ec', /As à prévoir = 991 mm²/], ['csa', /As à prévoir = 1 298 mm²/], ['aci', /As à prévoir = 1 128 mm²/], ['bael', /As à prévoir/]]) {
-  await page.getByLabel('Norme').selectOption(norm)
+  if (norm === 'ec') await click('Eurocodes')
+  else await page.getByLabel('Norme').selectOption(norm)
   await click('Remplir avec un exemple'); await click('Calculer')
   assert.match(await result.innerText(), expected, norm)
 }
@@ -212,6 +213,35 @@ if (out) await page.screenshot({ path: `${out}/sci-beton.png`, fullPage: true })
 await page.getByRole('tab', { name: 'Algèbre', exact: true }).click()
 await page.getByRole('tab', { name: /Béton armé/ }).click()
 assert.equal(await page.getByLabel('Norme').inputValue(), 'bael')
+
+// Fiches de génie civil, portique, probabilités, PDF.
+for (const tab of ['Résistance des matériaux', 'Portiques', 'Hydraulique', 'Géotechnique', 'Probabilités et suites']) {
+  await page.getByRole('tab', { name: tab, exact: true }).click()
+  const select = page.getByLabel('Calcul', { exact: true })
+  const ids = (await select.count()) ? await select.locator('option').evaluateAll((o) => o.map((x) => x.value)) : [null]
+  for (const id of ids) {
+    if (id) await select.selectOption(id)
+    await click('Remplir avec un exemple'); await click('Calculer')
+    await result.waitFor()
+    assert.doesNotMatch(await result.innerText(), /NaN|undefined|Infinity/, `${tab} ${id}`)
+  }
+}
+await page.getByRole('tab', { name: 'Portiques', exact: true }).click()
+await click('Remplir avec un exemple'); await click('Calculer'); await click('Démonstration complète')
+assert.match(await result.innerText(), /M maximal[\s\S]*Équilibre global[\s\S]*✓/)
+await click('Diagramme V'); await click('Diagramme M')
+if (out) await page.screenshot({ path: `${out}/sci-frame.png`, fullPage: true })
+const [download] = await Promise.all([page.waitForEvent('download'), click('Exporter en PDF')])
+const pdfPath = `${out ?? '/tmp'}/demonstration.pdf`
+await download.saveAs(pdfPath)
+const { PDFDocument } = await import('pdf-lib')
+const bytes = await readFile(pdfPath)
+assert.equal(bytes.subarray(0, 5).toString(), '%PDF-')
+assert.ok((await PDFDocument.load(bytes)).getPageCount() >= 1 && bytes.length > 20000)
+
+await page.getByRole('tab', { name: /Historique/ }).click()
+await page.locator('.sci-history li', { hasText: 'Portique plan' }).first().getByRole('button', { name: 'Reprendre' }).click()
+assert.match(await page.getByRole('textbox', { name: /Nœuds : x/ }).inputValue(), /0;3/)
 
 await page.getByRole('tab', { name: /Historique/ }).click()
 await page.locator('.sci-history li', { hasText: 'Intégrale double' }).first().getByRole('button', { name: 'Reprendre' }).click()

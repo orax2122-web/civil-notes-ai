@@ -152,3 +152,7 @@ Trois onglets sur le même formulaire que l'analyse ; calculs dans `public/moteu
 ## 0.22 : béton armé
 
 `src/sci/concrete.ts` (calculs, sans moteur Python) : Eurocodes, CSA A23.3, ACI 318-19, BAEL 91 mod. 99. La norme choisie est retenue dans `cn:norm`.
+
+## 0.23 : fiches de calcul, portiques, PDF
+
+`sheets.ts` (résistance des matériaux, hydraulique, géotechnique, probabilités), `frame.ts` (rigidité directe), `pdf.ts` (export d'une démonstration, texte rendu en image).

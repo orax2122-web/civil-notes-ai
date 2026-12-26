@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { saveFile } from '../files'
+import { resultText, textPdf } from './pdf'
 import type { Step } from './linear'
 
 export type Level = 1 | 2 | 3
@@ -57,6 +59,12 @@ export function Actions({ text, onInsert, onNotice, children }: { text(): string
     <div className="sci-row">
       <button onClick={() => navigator.clipboard.writeText(text()).then(() => onNotice('Résultat copié.'), () => onNotice('Copie impossible ici.'))}>Copier le résultat</button>
       {onInsert && <button onClick={() => onInsert(text())}>Insérer dans la page</button>}
+      <button onClick={(e) => {
+        const box = e.currentTarget.closest<HTMLElement>('.sci-result')!
+        // Le contenu affiché est lu avant l'ouverture de la fenêtre de choix.
+        const content = `${text()}\n\n----------\n\n${resultText(box)}`
+        saveFile('demonstration.pdf', () => textPdf(content)).then(onNotice, () => onNotice('Export PDF impossible.'))
+      }}>Exporter en PDF</button>
       {children}
     </div>
   )

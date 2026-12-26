@@ -8,8 +8,10 @@ self.addEventListener('activate', (e) => e.waitUntil(
 // Réseau d'abord pour recevoir les mises à jour ; la réserve prend le relais hors connexion.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return
+  // La page est toujours revérifiée auprès du serveur, pour ne pas rester sur une ancienne version.
+  const request = e.request.mode === 'navigate' ? fetch(e.request.url, { cache: 'no-cache' }) : fetch(e.request)
   e.respondWith(
-    fetch(e.request).then((r) => {
+    request.then((r) => {
       const copy = r.clone()
       if (r.ok) caches.open(CACHE).then((c) => c.put(e.request, copy))
       return r

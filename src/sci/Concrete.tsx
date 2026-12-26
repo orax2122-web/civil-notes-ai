@@ -25,24 +25,30 @@ export function Concrete({ level, setLevel, onInsert, onSaved }: Props) {
     update({ norm, op: data?.op ?? 'design', values: {}, factors: {} })
   }
 
+  if (!data) return (
+    <>
+      <h3>Choisis la norme de ton cours</h3>
+      <div className="sci-grid" role="group" aria-label="Choix de la norme">
+        {Object.entries(NORMS).map(([k, v]) => <button key={k} onClick={() => choose(k as Norm)}>{v.label}</button>)}
+      </div>
+      <p>Elle sera retenue pour la prochaine fois. Tu pourras la changer à tout moment.</p>
+    </>
+  )
+
   const picker = (
     <div className="sci-row">
       <label>Norme
-        <select aria-label="Norme" value={data?.norm ?? ''} onChange={(e) => choose(e.target.value as Norm)}>
-          {!data && <option value="">Choisis ta norme…</option>}
+        <select aria-label="Norme" value={data.norm} onChange={(e) => choose(e.target.value as Norm)}>
           {Object.entries(NORMS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
       </label>
-      {data && (
         <label>Calcul
           <select aria-label="Calcul" value={data.op} onChange={(e) => update({ ...data, op: e.target.value as Op, values: {} })}>
             {Object.entries(OPS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
-      )}
     </div>
   )
-  if (!data) return <>{picker}<p>Choisis la norme de ton cours. Elle sera retenue pour la prochaine fois.</p></>
 
   const fields = fieldsFor(data.op, data.norm)
   const factors = factorsFor(data.norm)
