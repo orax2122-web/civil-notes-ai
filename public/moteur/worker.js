@@ -1,8 +1,8 @@
 // Moteur Python (SymPy, NumPy) : chargé à la demande, dans un fil séparé.
 import { loadPyodide } from '../pyodide/pyodide.mjs'
 
-const CALLS = { nonlinear: 'solve_json', equation: 'equation_json', matrix: 'matrix_json', analysis: 'analysis_json' }
-const NEEDS = { analysis: ['equation'] }
+const CALLS = { nonlinear: 'solve_json', equation: 'equation_json', matrix: 'matrix_json', analysis: 'analysis_json', algebra: 'algebra_json' }
+const NEEDS = { analysis: ['equation'], algebra: ['analysis'] }
 let ready
 const loaded = new Set()
 const start = () => (ready ??= (async () => {

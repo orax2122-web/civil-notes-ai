@@ -100,12 +100,12 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
       </div>
       <div className="sci-tabs" role="tablist">
         <button onClick={onCalculator}>🧮 Calculatrice</button>
-        {([['systems', 'Systèmes d’équations'], ['equations', 'Équations'], ['matrices', 'Matrices'], ['derivatives', 'Dérivées'], ['integrals', 'Intégrales'], ['limits', 'Limites et séries'], ['tools', 'Autres calculs'], ['history', `Historique (${entries.length})`]] as [Section, string][]).map(([id, label]) => (
+        {([['systems', 'Systèmes d’équations'], ['equations', 'Équations'], ['matrices', 'Matrices'], ['derivatives', 'Dérivées'], ['integrals', 'Intégrales'], ['limits', 'Limites et séries'], ['algebra', 'Algèbre'], ['complex', 'Nombres complexes'], ['trigonometry', 'Trigonométrie'], ['tools', 'Autres calculs'], ['history', `Historique (${entries.length})`]] as [Section, string][]).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={section === id} onClick={() => setSection(id)}>{label}</button>
         ))}
       </div>
 
-      {(section === 'derivatives' || section === 'integrals' || section === 'limits') && (
+      {(section === 'derivatives' || section === 'integrals' || section === 'limits' || section === 'algebra' || section === 'complex' || section === 'trigonometry') && (
         <Analysis key={section} group={section} level={state.level} setLevel={setLevel} onInsert={onInsert} onSaved={(data, l, summary) => remember('analysis', l[0], summary, l, data)} />
       )}
       {section === 'equations' && <Equations level={state.level} setLevel={setLevel} onInsert={onInsert} onSaved={(q, summary) => remember('equation', 'Équation', summary, [q])} />}
@@ -196,7 +196,7 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
 
       {section === 'tools' && (
         <>
-          <p>Outils déjà présents dans l’application. Les modules détaillés (algèbre, trigonométrie, génie civil…) viendront aux étapes suivantes.</p>
+          <p>Outils déjà présents dans l’application. Le génie civil détaillé et les graphiques viendront aux étapes suivantes.</p>
           <div className="sci-grid">
             <button onClick={() => onTool('integral')}>∫ Intégrale et dérivée</button>
             <button onClick={() => onTool('stats')}>📊 Statistiques</button>

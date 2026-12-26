@@ -144,3 +144,7 @@ Un seul bouton « Calculatrice scientifique » (la petite calculatrice est dans 
 ## 0.20 : analyse
 
 Onglets Dérivées, Intégrales, Limites et séries (`analysis.ts`, `Analysis.tsx`, `public/moteur/analysis.py`).
+
+## 0.21 : algèbre, complexes, trigonométrie
+
+Trois onglets sur le même formulaire que l'analyse ; calculs dans `public/moteur/algebra.py`.
