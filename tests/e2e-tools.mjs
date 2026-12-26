@@ -1,5 +1,6 @@
 // Outils de structures, rappel de sauvegarde, installation et usage hors connexion.
 import assert from 'node:assert/strict'
+import { reach } from './ribbon.mjs'
 import { createRequire } from 'node:module'
 import { readFileSync, existsSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -21,9 +22,8 @@ await page.getByText('✓ Enregistré').waitFor()
 const dialog = page.getByRole('dialog')
 const click = (name) => dialog.getByRole('button', { name, exact: true }).click()
 const tool = async (name) => {
-  if (!(await page.locator('aside').isVisible())) await page.getByRole('button', { name: 'Menu', exact: true }).click()
   await page.getByRole('button', { name: 'Outils', exact: true }).click()
-  await page.getByRole('menuitem', { name }).click()
+  await page.locator('.ribbon').getByRole('button', { name }).click()
 }
 const fill = (label, v) => dialog.getByLabel(label, { exact: true }).fill(v)
 const report = () => page.getByTestId('report').innerText()
@@ -36,7 +36,7 @@ assert.match(await report(), /Ix = 1.?944 cm⁴/)
 if (out) await page.screenshot({ path: `${out}/t-section.png` })
 await click('Insérer dans la page')
 
-await tool(/hyperstatique/)
+await tool(/Hyperstatique/)
 await fill('Longueur totale', '8'); await fill('Appuis', '0 a\n4 a\n8 a'); await fill('Charges', 'q 10 0 8')
 await fill('Module E', '210')
 await dialog.getByRole('button', { name: /dernière section/ }).click()
@@ -54,6 +54,7 @@ if (out) await page.screenshot({ path: `${out}/t-treillis.png` })
 await click('Nouvelle page')
 
 // Capture d'une zone avec le stylet : aperçu, enregistrement, collage.
+await page.getByRole('button', { name: 'Insertion', exact: true }).click()
 await page.getByRole('button', { name: 'Capture de zone' }).click()
 const box = await page.getByTestId('canvas').boundingBox()
 const drag = async () => {

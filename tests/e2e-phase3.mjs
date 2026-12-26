@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
+import { reach } from './ribbon.mjs'
 import { Document, Packer, Paragraph, HeadingLevel, Table, TableRow, TableCell, ImageRun, TextRun, WidthType } from 'docx'
 import PptxGen from 'pptxgenjs'
 import ExcelJS from 'exceljs'
@@ -56,12 +57,13 @@ const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 await page.goto(`http://localhost:${server.address().port}`)
 await page.getByText('✓ Enregistré').waitFor()
-const click = (name) => page.getByRole('button', { name, exact: true }).click()
-const openTab = async (name) => {
-  if (!(await page.locator('aside').isVisible())) await click('Menu')
-  await click(name)
+const click = async (name) => { await reach(page, name); await page.getByRole('button', { name, exact: true }).click() }
+const openTab = (name) => click(name)
+const openPanel = async (button) => {
+  const toggle = page.getByRole('button', { name: button, exact: true })
+  if ((await toggle.getAttribute(button === 'Menu' ? 'aria-expanded' : 'aria-pressed')) !== 'true') await toggle.click()
 }
-const openFile = () => openTab('Fichier'), openBooks = () => openTab('Cahiers')
+const openFile = () => openPanel('Fichier'), openBooks = () => openPanel('Menu')
 const item = (name) => page.getByRole('menuitem', { name }).click()
 const load = (name, buffer) => page.getByTestId('office-input').setInputFiles({ name, mimeType: 'application/octet-stream', buffer })
 const download = async (trigger, file) => {

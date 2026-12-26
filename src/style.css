@@ -45,8 +45,6 @@ main { flex:1; position:relative; min-width:0; }
 .float,.toast { position:absolute; left:50%; transform:translateX(-50%); background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:8px 12px; box-shadow:0 6px 24px #0003; display:flex; gap:8px; align-items:center; z-index:3; }
 .diag { position:absolute; inset:6px 6px auto 6px; z-index:6; background:var(--panel); border:2px solid var(--accent); border-radius:10px; padding:8px 10px; font-size:13px; }
 .diag .codes { display:flex; flex-wrap:wrap; gap:2px 14px; margin:6px 0; min-height:20px; }
-.side-tabs { display:flex; gap:6px; margin-bottom:10px; }
-.side-tabs button { flex:1; font-weight:600; }
 .menu { display:flex; flex-direction:column; gap:2px; }
 .menu button { text-align:left; border:0; min-height:44px; }
 .menu small { display:block; color:var(--muted); margin-left:26px; font-size:12px; }
@@ -66,7 +64,6 @@ main { flex:1; position:relative; min-width:0; }
 .loading { padding:24px; }
 @media (max-width:900px) { aside { position:absolute; inset:0 auto 0 0; z-index:5; box-shadow:0 0 30px #0005; } .brand { display:none; } }
 
-.tools[hidden] { display:none; }
 .sheet { position:absolute; inset:0; display:flex; flex-direction:column; background:var(--panel); }
 .sheet-bar { display:flex; gap:6px; align-items:center; padding:5px 8px; border-bottom:1px solid var(--line); overflow-x:auto; flex:none; }
 .sheet-bar>* { flex:none; } .sheet-bar .formula { flex:1; min-width:180px; font-family:monospace; }
@@ -121,3 +118,16 @@ main { flex:1; position:relative; min-width:0; }
 .reminder button { min-height:34px; }
 .reminder button:not(.primary) { color:#111827; background:#fff; }
 .dialog img.preview { max-height:40vh; object-fit:contain; background:#fff; }
+
+/* Ruban, comme dans un traitement de texte. */
+.ribbon-tabs { display:flex; gap:2px; padding:0 8px; background:var(--panel); flex:none; overflow-x:auto; }
+.ribbon-tabs button { border:0; border-bottom:3px solid transparent; border-radius:0; background:none; min-height:36px; padding:4px 14px; flex:none; }
+.ribbon-tabs button[aria-pressed=true] { border-bottom-color:var(--accent); font-weight:700; background:none; }
+.ribbon { display:flex; align-items:stretch; flex:none; min-height:74px; overflow-x:auto; overflow-y:hidden; background:var(--panel); border-bottom:1px solid var(--line); }
+.ribbon > p { margin:auto 12px; color:var(--muted); }
+.group { display:flex; flex-direction:column; justify-content:space-between; align-items:center; flex:none; padding:4px 8px 2px; border-right:1px solid var(--line); }
+.group > div { display:flex; gap:4px; align-items:center; flex:1; }
+.group > small { font-size:11px; color:var(--muted); }
+.group button { flex:none; }
+.command { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; min-width:64px; padding:2px 8px; font-size:12px; border:0; background:none; }
+.command span { font-size:20px; line-height:1.2; }

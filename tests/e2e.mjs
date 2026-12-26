@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
+import { reach } from './ribbon.mjs'
 
 const require = createRequire(import.meta.url)
 let chromium
@@ -35,15 +36,17 @@ const elements = async () => {
     }
   }))
 }
-const click = (name) => page.getByRole('button', { name, exact: true }).click()
-const openTab = async (name) => {
-  if (!(await page.locator('aside').isVisible())) await click('Menu')
-  await click(name)
+const click = async (name) => { await reach(page, name); await page.getByRole('button', { name, exact: true }).click() }
+const openTab = (name) => click(name)
+const openPanel = async (button) => {
+  const toggle = page.getByRole('button', { name: button, exact: true })
+  if ((await toggle.getAttribute(button === 'Menu' ? 'aria-expanded' : 'aria-pressed')) !== 'true') await toggle.click()
 }
-const openFile = () => openTab('Fichier'), openBooks = () => openTab('Cahiers')
+const openFile = () => openPanel('Fichier'), openBooks = () => openPanel('Menu')
 
 await stroke([[200, 100], [300, 140], [380, 110]])
 assert.equal((await elements()).length, 1, 'trait au stylet')
+await reach(page, 'Dessin au doigt')
 assert.equal(await page.getByRole('button', { name: 'Dessin au doigt' }).getAttribute('aria-pressed'), 'false', 'stylet détecté')
 
 // Doigt : déplace la page sans écrire
@@ -118,14 +121,14 @@ for (const late of [false, true]) {
 }
 
 // Comportement supposé de la tablette : contact signalé par des mouvements seuls, sans « pointerdown ».
-await stroke([[100, 600], [200, 600]])
+await stroke([[100, 230], [200, 230]])
 const total = (await elements()).length
 await page.evaluate(({ x, y }) => {
   const el = document.querySelector('[data-testid=canvas]')
   const move = (dy, buttons) => el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'pen', pointerId: 77, clientX: x, clientY: y + dy, buttons }))
   for (let dy = -30; dy <= 30; dy += 5) move(dy, 1)
   move(30, 0)
-}, { x: box.x + 150, y: box.y + 600 })
+}, { x: box.x + 150, y: box.y + 230 })
 assert.equal((await elements()).length, total - 1, 'contact sans pointerdown = gomme')
 
 // Cercle tracé lentement (petits pas sur plus d'une seconde), puis stylet immobile.
@@ -153,7 +156,7 @@ const resumed = (await elements()).at(-1)
 assert.equal(resumed.type, 'stroke', 'pause puis reprise')
 assert.ok(resumed.pts.at(-1)[0] - resumed.pts[0][0] > 150, 'trait complet')
 
-await openFile(); await page.getByRole('menuitem', { name: 'Diagnostic S Pen' }).click()
+await click('Affichage'); await page.getByRole('button', { name: 'Diagnostic S Pen' }).click()
 await pen('mousePressed', 200, 600, 'right', 2); await pen('mouseReleased', 200, 600, 'right', 0)
 assert.match(await page.getByTestId('diag').innerText(), /down pen b=2 bs=2/, 'diagnostic')
 
@@ -176,7 +179,7 @@ await saveAs('copy'); await click('Enregistrer')
 await page.getByText('Copie créée').waitFor()
 
 // Calculatrice
-await openTab('Outils'); await page.getByRole('menuitem', { name: /Calculatrice/ }).click()
+await openTab('Outils'); await page.locator('.ribbon').getByRole('button', { name: /Calculatrice/ }).click()
 for (const k of ['sin', '3', '0', ')', '×', '1', '2', '=']) await page.locator('.keys').getByRole('button', { name: k, exact: true }).click()
 assert.equal(await page.getByTestId('calc-result').innerText(), '= 6')
 await click('Insérer dans la page')
@@ -192,7 +195,7 @@ if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/calc.
 await click('Fermer la calculatrice')
 
 // Outils d'ingénierie
-const tool = async (name) => { await openTab('Outils'); await page.getByRole('menuitem', { name }).click() }
+const tool = async (name) => { await openTab('Outils'); await page.locator('.ribbon').getByRole('button', { name }).click() }
 const dialog = page.getByRole('dialog')
 await tool(/Conversion/)
 await dialog.getByLabel('Valeur').fill('235')
@@ -227,7 +230,7 @@ await dialog.getByLabel('à b').fill('3')
 await click('Calculer')
 assert.match(await page.getByTestId('report').innerText(), /≈ 9\n/)
 await dialog.getByRole('button', { name: 'Fermer' }).click()
-await tool(/poutre/)
+await tool(/^Poutre$/)
 await click('Calculer')
 assert.match(await dialog.getByRole('alert').innerText(), /insuffisante/)
 await dialog.getByLabel('Portée').fill('6')
@@ -241,7 +244,7 @@ if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/beam.
 await click('Nouvelle page')
 await page.waitForTimeout(800)
 if (process.env.SHOTS) {
-  await click('Menu'); await page.getByRole('button', { name: 'Fermer' }).click(); await click('⤢').catch(() => {})
+  await click('Menu'); await page.getByRole('button', { name: 'Fermer' }).click(); await click("Ajuster à l'écran").catch(() => {})
   await page.setViewportSize({ width: 800, height: 1400 }); await page.waitForTimeout(500)
   await page.screenshot({ path: `${process.env.SHOTS}/beam-page.png` })
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -256,7 +259,7 @@ if (process.env.SHOTS) {
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${process.env.SHOTS}/paysage.png` })
   await page.getByRole('button', { name: 'Page suivante' }).click()
-  await click('Mode clair ou sombre')
+  await click('Mode sombre')
   await page.setViewportSize({ width: 800, height: 1200 })
   await click('Ajuster à l\'écran')
   await page.screenshot({ path: `${process.env.SHOTS}/portrait.png` })

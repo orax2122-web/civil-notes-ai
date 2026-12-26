@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Canvas, type Area, type CanvasHandle, type Settings, type Tool } from './Canvas'
 import { diff, load, write } from './db'
 import { DEFAULT_PAPER, MM, TEMPLATES, mergeLibrary, newPage, parseBackup, search, uid, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
@@ -65,7 +65,8 @@ export default function App() {
   const [backedUp, setBackedUp] = useState(lastBackup)
   const [remind, setRemind] = useState(true)
   const [tool, setTool] = useState<ToolKind | null>(null)
-  const [tab, setTab] = useState<'file' | 'tools' | 'books'>('books')
+  const [ribbon, setRibbon] = useState<'home' | 'insert' | 'tools' | 'view'>('home')
+  const [tab, setTab] = useState<'file' | 'books'>('books')
   const [editImage, setEditImage] = useState<ImageElement | null>(null)
   const photoInput = useRef<HTMLInputElement>(null)
   const imageInput = useRef<HTMLInputElement>(null)
@@ -164,6 +165,13 @@ export default function App() {
   if (!lib || !page || !notebook) return <p className="loading">Chargement…</p>
 
   const index = notebook.pageIds.indexOf(page.id)
+  const togglePanel = (name: 'file' | 'books') => { setSide(!(side && tab === name)); setTab(name) }
+  const group = (label: string, children: ReactNode) => <div className="group"><div>{children}</div><small>{label}</small></div>
+  const command = (icon: string, label: string, run: () => void) => <button className="command" onClick={run}><span aria-hidden="true">{icon}</span>{label}</button>
+  const toolButtons = (...ids: Tool[]) => ids.map((id) => {
+    const [, icon, label] = TOOLS.find(([t]) => t === id)!
+    return <button key={id} title={label} aria-label={label} aria-pressed={settings.tool === id} onClick={() => set({ tool: id })}>{icon}</button>
+  })
   const open = (id: string) => { setPageId(id); setQuery(''); if (innerWidth <= 900) setSide(false) }
   const ask = (title: string, value: string, ok: (v: string) => void) => setDialog({ kind: 'name', title, value, ok })
 
@@ -471,13 +479,11 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <button aria-label="Menu" aria-expanded={side} onClick={() => { if (!side) setTab('file'); setSide(!side) }}>☰</button>
+        <button aria-label="Menu" title="Cahiers" aria-expanded={side && tab === 'books'} onClick={() => togglePanel('books')}>☰</button>
         <strong className="brand">Civil Notes AI</strong>
         <input className="title" aria-label="Titre de la page" placeholder={`${notebook.name} · page ${index + 1}`} value={page.title} onChange={(e) => patchPage(page.id, { title: e.target.value })} />
         <span className={'status ' + status} role="status">{status === 'ok' ? '✓ Enregistré' : status === 'saving' ? 'Enregistrement…' : '⚠ Non enregistré'}</span>
         <button aria-label="Favori page" aria-pressed={page.favorite} onClick={() => patchPage(page.id, { favorite: !page.favorite })}>{page.favorite ? '★' : '☆'}</button>
-        <button aria-label="Modèle de page" onClick={() => (page.pdf || page.bg || page.sheet ? setNotice('Le format d’une page importée ne se change pas.') : setDialog({ kind: 'paper' }))}>▦</button>
-        <button aria-label="Mode clair ou sombre" onClick={() => setDark(!dark)}>{dark ? '☀️' : '🌙'}</button>
       </header>
 
       <input ref={photoInput} data-testid="photo-input" type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = '' }} />
@@ -494,45 +500,95 @@ export default function App() {
       )}
       {status === 'error' && <div className="banner">Le stockage de l’appareil est indisponible : vos notes seront perdues à la fermeture. Exportez une sauvegarde.</div>}
 
-      <nav className="tools" aria-label="Outils" hidden={!!page.sheet}>
-        {TOOLS.map(([t, icon, label]) => (
-          <button key={t} title={label} aria-label={label} aria-pressed={settings.tool === t} onClick={() => set({ tool: t })}>{icon}</button>
+      <div className="ribbon-tabs">
+        <button className="file-tab" aria-pressed={side && tab === 'file'} onClick={() => togglePanel('file')}>Fichier</button>
+        {([['home', 'Accueil'], ['insert', 'Insertion'], ['tools', 'Outils'], ['view', 'Affichage']] as const).map(([id, label]) => (
+          <button key={id} aria-pressed={ribbon === id} onClick={() => setRibbon(id)}>{label}</button>
         ))}
-        <span className="sep" />
-        {COLORS.map((c) => (
-          <button key={c} className="swatch" style={{ background: c }} aria-label={`Couleur ${c}`} aria-pressed={settings.color === c} onClick={() => { set({ color: c }); if (selected) canvas.current?.recolor(c) }} />
+      </div>
+      <nav className="ribbon" aria-label="Ruban">
+        {ribbon === 'home' && (page.sheet ? <p>Feuille de calcul : modifiez les cellules dans le tableau ci-dessous.</p> : (
+          <>
+            {group('Annulation', <>
+              <button aria-label="Annuler" title="Annuler" onClick={() => step('undo')}>↶</button>
+              <button aria-label="Rétablir" title="Rétablir" onClick={() => step('redo')}>↷</button>
+            </>)}
+            {group('Stylets', toolButtons('ball', 'fountain', 'pencil', 'highlighter', 'eraser'))}
+            {group('Sélection', toolButtons('lasso', 'hand'))}
+            {group('Couleur', <>
+              {COLORS.map((c) => (
+                <button key={c} className="swatch" style={{ background: c }} aria-label={`Couleur ${c}`} aria-pressed={settings.color === c} onClick={() => { set({ color: c }); if (selected) canvas.current?.recolor(c) }} />
+              ))}
+              <input type="color" aria-label="Autre couleur" value={settings.color} onChange={(e) => set({ color: e.target.value })} />
+            </>)}
+            {group('Épaisseur', <select aria-label="Épaisseur" value={settings.size} onChange={(e) => set({ size: +e.target.value })}>
+              {SIZES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>)}
+          </>
         ))}
-        <input type="color" aria-label="Autre couleur" value={settings.color} onChange={(e) => set({ color: e.target.value })} />
-        <select aria-label="Épaisseur" value={settings.size} onChange={(e) => set({ size: +e.target.value })}>
-          {SIZES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
-        <span className="sep" />
-        <button aria-label="Annuler" onClick={() => step('undo')}>↶</button>
-        <button aria-label="Rétablir" onClick={() => step('redo')}>↷</button>
-        <button title="Règle" aria-label="Règle" aria-pressed={settings.ruler} onClick={() => set({ ruler: !settings.ruler })}>📏</button>
-        <button title="Maintenir le stylet immobile en fin de trait pour obtenir une forme nette" aria-pressed={settings.autoShape} onClick={() => set({ autoShape: !settings.autoShape })}>Formes auto</button>
-        <button title="Désactivé : le doigt déplace la page, seul le stylet écrit" aria-pressed={settings.finger} onClick={() => set({ finger: !settings.finger })}>Dessin au doigt</button>
-        <span className="sep" />
-        <button aria-label="Zoom arrière" onClick={() => canvas.current?.zoom(1 / 1.25)}>−</button>
-        <button aria-label="Ajuster à l'écran" onClick={() => canvas.current?.fit()}>⤢</button>
-        <button aria-label="Zoom avant" onClick={() => canvas.current?.zoom(1.25)}>+</button>
+        {ribbon === 'insert' && (
+          <>
+            {group('Pages', command('📄', 'Page vierge', () => insertPage(newPage(notebook.id, page.paper), index + 1)))}
+            {group('Fichiers', <>
+              {command('📥', 'Importer', () => officeInput.current!.click())}
+              {!page.sheet && command('📷', 'Photo', () => photoInput.current!.click())}
+              {!page.sheet && command('🖼', 'Image', () => imageInput.current!.click())}
+            </>)}
+            {!page.sheet && <>
+              {group('Annotations', toolButtons('text', 'comment'))}
+              {group('Formes', toolButtons('line', 'rect', 'ellipse'))}
+              {group('Capture', toolButtons('capture'))}
+            </>}
+          </>
+        )}
+        {ribbon === 'tools' && (
+          <>
+            {group('Calcul', <>
+              {command('🧮', 'Calculatrice', () => setCalc(true))}
+              {command('📏', 'Conversion', () => setTool('units'))}
+              {command('🟰', 'Équations', () => setTool('equation'))}
+              {command('🔢', 'Matrices', () => setTool('matrix'))}
+              {command('📊', 'Statistiques', () => setTool('stats'))}
+              {command('∫', 'Intégrale', () => setTool('integral'))}
+              {command('📈', 'Graphique', () => setTool('graph'))}
+            </>)}
+            {group('Structures', <>
+              {command('🏗', 'Poutre', () => setTool('beam'))}
+              {command('🌉', 'Hyperstatique', () => setTool('continuous'))}
+              {command('🔺', 'Treillis', () => setTool('truss'))}
+              {command('▭', 'Sections', () => setTool('section'))}
+            </>)}
+          </>
+        )}
+        {ribbon === 'view' && (
+          <>
+            {!page.sheet && <>
+              {group('Zoom', <>
+                <button aria-label="Zoom arrière" title="Zoom arrière" onClick={() => canvas.current?.zoom(1 / 1.25)}>−</button>
+                <button aria-label="Ajuster à l'écran" title="Ajuster à l'écran" onClick={() => canvas.current?.fit()}>⤢</button>
+                <button aria-label="Zoom avant" title="Zoom avant" onClick={() => canvas.current?.zoom(1.25)}>+</button>
+              </>)}
+              {group('Écriture', <>
+                <button title="Règle" aria-label="Règle" aria-pressed={settings.ruler} onClick={() => set({ ruler: !settings.ruler })}>📏 Règle</button>
+                <button title="Maintenir le stylet immobile en fin de trait pour obtenir une forme nette" aria-pressed={settings.autoShape} onClick={() => set({ autoShape: !settings.autoShape })}>Formes auto</button>
+                <button title="Désactivé : le doigt déplace la page, seul le stylet écrit" aria-pressed={settings.finger} onClick={() => set({ finger: !settings.finger })}>Dessin au doigt</button>
+              </>)}
+            </>}
+            {group('Page', command('▦', 'Modèle de page', () => (page.pdf || page.bg || page.sheet ? setNotice('Le format d’une page importée ne se change pas.') : setDialog({ kind: 'paper' }))))}
+            {group('Thème', command(dark ? '☀️' : '🌙', dark ? 'Mode clair' : 'Mode sombre', () => setDark(!dark)))}
+            {group('Aide', command('🩺', 'Diagnostic S Pen', () => setDiag(!diag)))}
+          </>
+        )}
       </nav>
 
       <div className="body">
         {side && (
           <aside>
-            <div className="side-tabs">
-              <button aria-pressed={tab === 'file'} onClick={() => setTab('file')}>Fichier</button>
-              <button aria-pressed={tab === 'tools'} onClick={() => setTab('tools')}>Outils</button>
-              <button aria-pressed={tab === 'books'} onClick={() => setTab('books')}>Cahiers</button>
-            </div>
             {tab === 'file' ? (
               <div className="menu" role="menu" onClick={(e) => { if (innerWidth <= 900 && (e.target as HTMLElement).closest('[role=menuitem]')) setSide(false) }}>
                 <h2>Créer et ouvrir</h2>
                 <button role="menuitem" onClick={() => addNotebook(null)}>📓 Nouveau cahier</button>
                 <button role="menuitem" onClick={() => officeInput.current!.click()}>📥 Importer un fichier…<small>PDF, Word, Excel, PowerPoint, CSV</small></button>
-                <button role="menuitem" onClick={() => photoInput.current!.click()}>📷 Prendre une photo…</button>
-                <button role="menuitem" onClick={() => imageInput.current!.click()}>🖼 Insérer une image…</button>
                 <h2>Enregistrer</h2>
                 <button role="menuitem" onClick={() => setNotice('Tout est déjà enregistré : la sauvegarde est automatique.')}>💾 Enregistrer</button>
                 <button role="menuitem" onClick={() => setDialog({ kind: 'saveas' })}>📄 Enregistrer sous…<small>PDF, image, copie</small></button>
@@ -546,24 +602,6 @@ export default function App() {
                 <button role="menuitem" onClick={exportBackup}>Sauvegarder tous les cahiers</button>
                 {canShare() && <button role="menuitem" onClick={shareBackup}>Envoyer vers Drive ou par courriel…</button>}
                 <button role="menuitem" onClick={() => file.current!.click()}>Restaurer une sauvegarde…</button>
-                <h2>Aide</h2>
-                <button role="menuitem" aria-pressed={diag} onClick={() => { setDiag(!diag); if (!diag) setSide(false) }}>Diagnostic S Pen</button>
-              </div>
-            ) : tab === 'tools' ? (
-              <div className="menu" role="menu" onClick={(e) => { if (innerWidth <= 900 && (e.target as HTMLElement).closest('[role=menuitem]')) setSide(false) }}>
-                <h2>Outils d’ingénierie</h2>
-                <button role="menuitem" onClick={() => setCalc(true)}>🧮 Calculatrice</button>
-                <button role="menuitem" onClick={() => setTool('units')}>📏 Conversion d’unités</button>
-                <button role="menuitem" onClick={() => setTool('equation')}>🟰 Équations<small>Une inconnue ou système linéaire</small></button>
-                <button role="menuitem" onClick={() => setTool('matrix')}>🔢 Matrices</button>
-                <button role="menuitem" onClick={() => setTool('stats')}>📊 Statistiques<small>Moyenne, écart-type, régression</small></button>
-                <button role="menuitem" onClick={() => setTool('integral')}>∫ Intégrale et dérivée</button>
-                <button role="menuitem" onClick={() => setTool('graph')}>📈 Graphique<small>Tracer une à trois fonctions</small></button>
-                <button role="menuitem" onClick={() => setTool('beam')}>🏗 Calcul de poutre<small>Réactions, V, M, flèche</small></button>
-                <button role="menuitem" onClick={() => setTool('continuous')}>🌉 Poutre hyperstatique<small>Continue ou encastrée</small></button>
-                <button role="menuitem" onClick={() => setTool('truss')}>🔺 Treillis<small>Efforts dans les barres</small></button>
-                <button role="menuitem" onClick={() => setTool('section')}>▭ Sections<small>Aire, centre de gravité, inertie</small></button>
-                <p>Tout est calculé sur la tablette, sans connexion.</p>
               </div>
             ) : (
               <>

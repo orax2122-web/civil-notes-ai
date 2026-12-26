@@ -102,3 +102,7 @@ Trigonométrie (DEG, RAD, GRAD), hyperboliques, puissances et racines, factoriel
 ## 0.9 : capture
 
 Outil ✂️ : zone ou page entière en PNG ; enregistrer, copier ou coller dans le cahier. Capture le contenu des pages seulement, pas l'écran de la tablette.
+
+## 0.10 : ruban
+
+Onglets Fichier, Accueil, Insertion, Outils, Affichage, avec les commandes groupées. Fichier et Cahiers (☰) s'ouvrent dans le panneau latéral.
