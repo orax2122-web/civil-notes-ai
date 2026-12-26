@@ -109,6 +109,20 @@ assert.equal(all.length, n + 1, 'trait contre la règle')
 const ys = all.find((e) => e.type === 'stroke' && Math.abs(e.pts[0][1] - e.pts.at(-1)[1]) < 0.01).pts.map((p) => p[1])
 assert.ok(Math.max(...ys) - Math.min(...ys) < 0.01, 'règle')
 
+// Équerre et rapporteur : ils s'affichent et un trait contre la base ressort droit.
+for (const [name, offset] of [['Équerre', 100], ['Rapporteur', 80]]) {
+  await click('Règle'); await click(name)
+  const y = 12 + c.height / 2 + offset * zoom
+  const before = (await elements()).length
+  await stroke([[c.width / 2 - 60, y + 4], [c.width / 2, y + 12], [c.width / 2 + 60, y + 3]])
+  const after = await elements()
+  assert.equal(after.length, before + 1, name)
+  const straight = after.filter((e) => e.type === 'stroke').some((e) => { const v = e.pts.map((p) => p[1]); return Math.max(...v) - Math.min(...v) < 0.01 && Math.abs(v[0] - (12 + c.height / 2) / zoom) > 40 })
+  assert.ok(straight, `${name} : trait droit`)
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` })
+  await click(name); await click('Règle')
+}
+
 // Bouton du S Pen : enfoncé au contact, puis enfoncé après le contact.
 await click('Règle'); await click('Stylo')
 const pen = (type, x, y, button, buttons) => cdp.send('Input.dispatchMouseEvent', { type, x: box.x + x, y: box.y + y, button, buttons, pointerType: 'pen', force: 0.6 })

@@ -93,6 +93,7 @@ export default function App() {
   const [diag, setDiag] = useState(false)
   const [calc, setCalc] = useState(false)
   const [sci, setSci] = useState(false)
+  const [sciRequest, setSciRequest] = useState<{ section: 'formulas'; at: number } | null>(null)
   const [backedUp, setBackedUp] = useState(lastBackup)
   const [remind, setRemind] = useState(true)
   const [tool, setTool] = useState<ToolKind | null>(null)
@@ -433,6 +434,25 @@ export default function App() {
     setNotice(!added.length ? 'Inséré sur la feuille.' : here.length ? `Inséré : la suite est sur ${added.length > 1 ? 'les pages suivantes' : 'la page suivante'}.` : 'Plus de place sur la feuille : inséré sur une nouvelle page.')
   }
 
+  /** Ajoute les feuilles du formulaire après la page courante et affiche la première. */
+  async function addFormulaSheet(images: Blob[]) {
+    const paper = { ...DEFAULT_PAPER, template: 'blank' as const }
+    const W = paper.width * MM, H = paper.height * MM
+    const added: Page[] = []
+    for (const [i, blob] of images.entries()) {
+      const asset = await addAsset(`formulaire-${i + 1}.png`, 'image/png', await blob.arrayBuffer())
+      const image: Element = { id: uid(), type: 'image', color: '', size: 0, asset: asset.id, x: 0, y: 0, w: W, h: H, rotate: 0, crop: { l: 0, t: 0, r: 0, b: 0 }, brightness: 1 }
+      added.push({ ...newPage(notebook!.id, paper), title: i ? '' : 'Formulaire de géométrie', elements: [image] })
+    }
+    const at = notebook!.pageIds.indexOf(page!.id) + 1
+    mutate((l) => ({
+      ...l, pages: [...l.pages, ...added],
+      notebooks: l.notebooks.map((n) => (n.id === notebook!.id ? { ...n, pageIds: [...n.pageIds.slice(0, at), ...added.map((p) => p.id), ...n.pageIds.slice(at)], updatedAt: Date.now() } : n)),
+    }))
+    setPageId(added[0].id)
+    setNotice(`Formulaire ajouté : ${added.length} pages.`)
+  }
+
   async function insertResult(r: Result, onNewPage: boolean) {
     let target = libRef.current.pages.find((x) => x.id === page!.id)!
     const blank = onNewPage || !!target.sheet
@@ -665,7 +685,8 @@ export default function App() {
         {ribbon === 'tools' && (
           <>
             {group('Calcul', <>
-              <span data-stay className="contents">{command('🔬', 'Calculatrice scientifique', () => { setHome(false); setDiag(false); setSci(true) })}</span>
+              <span data-stay className="contents">{command('🔬', 'Calculatrice scientifique', () => { setHome(false); setDiag(false); setSciRequest(null); setSci(true) })}</span>
+              <span data-stay className="contents">{command('📚', 'Formulaire', () => { setHome(false); setDiag(false); setSciRequest({ section: 'formulas', at: Date.now() }); setSci(true) })}</span>
               {command('📏', 'Conversion', () => setTool('units'))}
               {command('📊', 'Statistiques', () => setTool('stats'))}
               {command('📈', 'Graphique', () => setTool('graph'))}
@@ -688,6 +709,8 @@ export default function App() {
               </>)}
               {group('Écriture', <>
                 <button title="Règle" aria-label="Règle" aria-pressed={settings.ruler} onClick={() => set({ ruler: !settings.ruler })}>📏 Règle</button>
+                <button title="Équerre" aria-label="Équerre" aria-pressed={!!settings.square} onClick={() => set({ square: !settings.square })}>📐 Équerre</button>
+                <button title="Rapporteur" aria-label="Rapporteur" aria-pressed={!!settings.protractor} onClick={() => set({ protractor: !settings.protractor })}>◗ Rapporteur</button>
                 <button title="Maintenir le stylet immobile en fin de trait pour obtenir une forme nette" aria-pressed={settings.autoShape} onClick={() => set({ autoShape: !settings.autoShape })}>Formes auto</button>
                 <button title="Désactivé : le doigt déplace la page, seul le stylet écrit" aria-pressed={settings.finger} onClick={() => set({ finger: !settings.finger })}>Dessin au doigt</button>
               </>)}
@@ -802,7 +825,7 @@ export default function App() {
             onPen={() => { setSettings((s) => ({ ...s, finger: false })); setNotice('S Pen détecté : le doigt déplace maintenant la page.') }} />
           )}
           {sci && !home && (
-            <SciModule onClose={() => setSci(false)} onTool={setTool} onCalculator={() => { setSci(false); setCalc(true) }}
+            <SciModule onClose={() => { setSci(false); setSciRequest(null) }} request={sciRequest} onSheet={addFormulaSheet} onTool={setTool} onCalculator={() => { setSci(false); setCalc(true) }}
               onInsert={page.sheet ? undefined : insertText} />
           )}
           {calc && <Calculator onClose={() => setCalc(false)} onInsert={page.sheet ? undefined : insertText} />}

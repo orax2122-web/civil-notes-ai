@@ -1,23 +1,24 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { MM, uid, type Element, type Page, type PenTool, type Pt } from './model'
-import { bounds, dist, hits, lassoSelect, recognize, rulerLocal, rulerWorld, RULER_HALF, transform, type Ruler, type XY } from './geometry'
+import { bounds, dist, hits, lassoSelect, recognize, transform, type Ruler, type XY } from './geometry'
+import { drawInstrument, grab, protractor, ruler, snapper, square, turn, SQUARE, type Instrument, type Kind } from './instruments'
 import { drawElement, drawElements, drawPaper } from './render'
 import { imageFor, onAssetReady, pdfBackground } from './assets'
 
 export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand' | 'capture'
 export interface Area { x: number; y: number; w: number; h: number }
-export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean }
+export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean }
 export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[] }
 interface Props { page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onDoubleTap(): void; onCapture(area: Area): void }
 
 type Action =
-  | { k: 'draw'; el: Element; hold?: number; rest?: XY; snapped?: { stroke: Extract<Element, { type: 'stroke' }>; at: XY }; edge?: number }
+  | { k: 'draw'; el: Element; hold?: number; rest?: XY; snapped?: { stroke: Extract<Element, { type: 'stroke' }>; at: XY }; edge?: (q: XY) => XY }
   | { k: 'erase'; els: Element[]; at?: XY }
   | { k: 'lasso'; poly: XY[] }
   | { k: 'capture'; from: XY; to: XY }
   | { k: 'move' | 'scale'; from: XY; base: Element[]; box: { x: number; y: number; w: number; h: number } }
   | { k: 'pan'; last: XY }
-  | { k: 'ruler'; last: XY; rotate: boolean }
+  | { k: 'ruler'; tool: Instrument; last: XY; rotate: boolean }
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref) {
   const wrap = useRef<HTMLDivElement>(null)
@@ -34,7 +35,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const tap = useRef<{ at: XY; t: number } | null>(null)
   const lastTap = useRef<{ at: XY; t: number } | null>(null)
   const preview = useRef<Element[]>([])
-  const ruler = useRef<Ruler>({ x: 300, y: 300, angle: 0 })
+  const poses = useRef<Record<Kind, Ruler>>({ ruler: { x: 300, y: 300, angle: 0 }, square: { x: 200, y: 520, angle: 0 }, protractor: { x: 400, y: 600, angle: 0 } })
+  /** Instruments posés sur la feuille, le dernier étant au-dessus. */
+  const instruments = (): Instrument[] => {
+    const st = P.current.settings, p = poses.current
+    return [...(st.ruler ? [ruler(p.ruler)] : []), ...(st.square ? [square(p.square)] : []), ...(st.protractor ? [protractor(p.protractor)] : [])]
+  }
   const [editing, setEditing] = useState<{ id: string | null; x: number; y: number; text: string; left: number; top: number; size: number; color: string } | null>(null)
   const editingRef = useRef(editing); editingRef.current = editing
 
@@ -93,30 +99,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       c.setLineDash([]); c.fillStyle = '#2563eb'
       c.beginPath(); c.arc(b.x + b.w + 6, b.y + b.h + 6, 8 / v.s, 0, 7); c.fill()
     }
-    if (P.current.settings.ruler) drawRuler(c)
-  }
-
-  function drawRuler(c: CanvasRenderingContext2D) {
-    const r = ruler.current
-    c.save(); c.translate(r.x, r.y); c.rotate(r.angle)
-    c.fillStyle = 'rgba(148,163,184,.45)'; c.fillRect(-300, -RULER_HALF, 600, RULER_HALF * 2)
-    c.strokeStyle = c.fillStyle = '#1e293b'; c.lineWidth = 0.8; c.font = '10px sans-serif'; c.textAlign = 'center'
-    for (let mm = -75; mm <= 75; mm++) {
-      const x = mm * MM, l = mm % 10 === 0 ? 11 : mm % 5 === 0 ? 8 : 5
-      c.beginPath(); c.moveTo(x, -RULER_HALF); c.lineTo(x, -RULER_HALF + l); c.stroke()
-      if (mm % 10 === 0) c.fillText(String((mm + 70) / 10), x, -RULER_HALF + 22)
-    }
-    c.beginPath(); c.arc(270, 8, 14, 0, 7); c.stroke(); c.fillText('↻', 270, 12)
-    const deg = ((Math.round((-r.angle * 180) / Math.PI) % 180) + 180) % 180
-    c.fillText(`${deg}°`, 0, 18)
-    c.restore()
+    for (const tool of instruments()) drawInstrument(c, tool)
   }
 
   function fit() {
     const w = wrap.current!.clientWidth, h = wrap.current!.clientHeight, p = P.current.page.paper
     const s = Math.max(0.1, Math.min((w - 24) / (p.width * MM), w > h ? Infinity : (h - 24) / (p.height * MM), 2))
     view.current = { s, x: (w - p.width * MM * s) / 2, y: 12 }
-    ruler.current = { x: (p.width * MM) / 2, y: Math.min(p.height * MM, (h / s) / 2), angle: 0 }
+    const cx = (p.width * MM) / 2, cy = Math.min(p.height * MM, (h / s) / 2)
+    poses.current = { ruler: { x: cx, y: cy, angle: 0 }, square: { x: cx - SQUARE / 2, y: cy + 100, angle: 0 }, protractor: { x: cx, y: cy + 80, angle: 0 } }
     drawBase()
   }
 
@@ -200,9 +191,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return [w[0], w[1], p]
   }
 
-  /** Projette un point sur le bord de la règle choisi au début du trait. */
-  const snap = (w: XY, edge: number): XY => rulerWorld(ruler.current, rulerLocal(ruler.current, w)[0], edge)
-
   function armHold() {
     const a = action.current?.a
     if (!a || a.k !== 'draw' || a.el.type !== 'stroke' || !P.current.settings.autoShape || a.edge !== undefined) return
@@ -261,12 +249,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (ev.pointerType === 'pen') penAt.current = Date.now()
     const start = (a: Action) => { action.current = { id: ev.pointerId, a } }
 
-    if (st.ruler) {
-      const [u, v] = rulerLocal(ruler.current, w)
-      if (Math.abs(u) <= 300 && Math.abs(v) < RULER_HALF - 8) {
-        start({ k: 'ruler', last: w, rotate: Math.abs(u - 270) < 24 })
-        return
-      }
+    for (const tool of instruments().reverse()) {
+      const held = grab(tool, w)
+      if (held) return start({ k: 'ruler', tool, last: w, rotate: held.rotate })
     }
     const barrel = barrelDown(ev) || (ev.pointerType === 'pen' && Date.now() - hover.current < 150)
     const tool: Tool = barrel ? 'eraser' : st.tool
@@ -296,13 +281,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     } else if (tool === 'line' || tool === 'rect' || tool === 'ellipse') {
       start({ k: 'draw', el: { id: uid(), type: 'shape', kind: tool, color: st.color, size: st.size, pts: [w, w] } })
     } else {
-      let edge: number | undefined
-      if (st.ruler) {
-        const [u, v] = rulerLocal(ruler.current, w)
-        if (Math.abs(u) <= 310 && Math.abs(Math.abs(v) - RULER_HALF) < 18) edge = Math.sign(v) * (RULER_HALF + st.size / 2)
-      }
+      let edge: ((q: XY) => XY) | undefined
+      for (const instrument of instruments().reverse()) if ((edge = snapper(instrument, w, st.size / 2))) break
       const size = tool === 'highlighter' ? st.size * 6 : st.size
-      const first = edge === undefined ? w : snap(w, edge)
+      const first = edge ? edge(w) : w
       // Un surligneur noir masquerait le texte : jaune tant qu'une autre couleur n'est pas choisie.
       const color = tool === 'highlighter' && st.color === '#111827' ? '#facc15' : st.color
       start({ k: 'draw', edge, el: { id: uid(), type: 'stroke', tool, color, size, pts: [] } })
@@ -353,11 +335,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (a.k === 'pan') {
         view.current.x += s[0] - a.last[0]; view.current.y += s[1] - a.last[1]; a.last = s
       } else if (a.k === 'ruler') {
-        const r = ruler.current
-        if (a.rotate) {
-          const raw = Math.atan2(w[1] - r.y, w[0] - r.x), step = Math.PI / 12
-          r.angle = Math.abs(raw - Math.round(raw / step) * step) < 0.035 ? Math.round(raw / step) * step : raw
-        } else { r.x += w[0] - a.last[0]; r.y += w[1] - a.last[1]; a.last = w }
+        const pose = a.tool.pose
+        if (a.rotate) turn(a.tool, w)
+        else { pose.x += w[0] - a.last[0]; pose.y += w[1] - a.last[1]; a.last = w }
       } else if (a.k === 'draw') {
         if (a.snapped) {
           // Le stylet repart après la pause : l'utilisateur écrivait encore, on reprend son trait.
@@ -366,7 +346,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         }
         if (a.el.type === 'shape') a.el = { ...a.el, pts: [a.el.pts[0], w] }
         else if (a.el.type === 'stroke') {
-          const q = a.edge === undefined ? w : snap(w, a.edge)
+          const q = a.edge ? a.edge(w) : w
           a.el.pts.push(point(c, q))
           // Immobile = resté près du même point. Comparer deux points voisins échouait en traçant lentement.
           if (!a.rest || dist(a.rest, q) > 6 / view.current.s) { a.rest = q; armHold() }

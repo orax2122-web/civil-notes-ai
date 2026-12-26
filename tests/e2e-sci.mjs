@@ -215,7 +215,7 @@ await calc('trigexpand', { Expression: 'sin(2x)' }, /2·sin\(x\)·cos\(x\)/)
 
 // Béton armé : l'utilisateur choisit la norme.
 await go(/Béton armé/)
-assert.match(await page.locator('.sci-module').innerText(), /Choisis la norme[\s\S]*Eurocodes[\s\S]*BAEL[\s\S]*Version 0\.25/)
+assert.match(await page.locator('.sci-module').innerText(), /Choisis la norme[\s\S]*Eurocodes[\s\S]*BAEL[\s\S]*Version 0\.26/)
 assert.equal(await page.getByRole('button', { name: 'Calculer', exact: true }).count(), 0)
 for (const [norm, expected] of [['ec', /As à prévoir = 991 mm²/], ['csa', /As à prévoir = 1 298 mm²/], ['aci', /As à prévoir = 1 128 mm²/], ['bael', /As à prévoir/]]) {
   if (norm === 'ec') await click('Eurocodes')
@@ -275,6 +275,15 @@ await go('Systèmes d’équations')
 await fill(['x*y = 6', 'x + y = 5'])
 await click('Résoudre')
 await result.getByText(/2 solution\(s\) trouvée\(s\)/).waitFor({ timeout: 90000 })
+// Formulaire de géométrie : consultation, recherche, insertion et feuille complète.
+await go('Formulaire')
+assert.equal(await page.getByTestId('shape').count(), 27)
+await page.getByLabel('Chercher une figure').fill('trapeze')
+assert.equal(await page.getByTestId('shape').count(), 1)
+await click('Insérer sur la feuille'); await page.getByText(/^Inséré|^Plus de place/).waitFor()
+await click('📄 Créer la feuille de formules dans mon cahier')
+await page.getByText('Formulaire ajouté : 5 pages.').waitFor({ timeout: 30000 })
+if (out) await page.screenshot({ path: `${out}/sci-formulaire.png` })
 // Une ancienne fenêtre figée garde la base des notes ouverte : l'application doit démarrer quand même.
 await context.setOffline(false)
 const holder = await context.newPage()

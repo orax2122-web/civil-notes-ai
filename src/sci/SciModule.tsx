@@ -9,6 +9,7 @@ import { NotLinear } from './parse'
 import { Equations, equationDraft } from './Equations'
 import { Matrices, matrixDraft, type MatrixData } from './Matrices'
 import { version } from '../../package.json'
+import { Formulas } from './Formulas'
 import { Sheets, sheetDrafts, type SheetData } from './Sheets'
 import { SHEETS, type SheetGroup } from './sheets'
 import { Concrete, concreteDraft, type ConcreteData } from './Concrete'
@@ -17,7 +18,7 @@ import { OPERATIONS as ANALYSIS, type Group } from './analysis'
 import { Actions, Frac, Keys, Levels, Steps, Table, type Level } from './ui'
 
 interface Entry { id: string; at: number; equations: string[]; kind: 'linear' | 'nonlinear' | 'equation' | 'matrix' | 'analysis' | 'concrete' | 'sheet'; method: string; summary: string; data?: MatrixData | AnalysisData | ConcreteData | SheetData }
-type Section = 'systems' | 'equations' | 'matrices' | Group | 'concrete' | SheetGroup | 'home' | 'history'
+type Section = 'systems' | 'equations' | 'matrices' | Group | 'concrete' | SheetGroup | 'home' | 'formulas' | 'history'
 type Result = { kind: 'linear'; value: Solved } | { kind: 'nonlinear'; value: Awaited<ReturnType<typeof solveNonlinear>> }
 
 const EXAMPLES = ['2x + 3y = 12', '4x − y = 5', 'x + y + z = 6', '', '']
@@ -32,6 +33,9 @@ interface Props {
   onTool(kind: ToolKind): void
   onCalculator(): void
   onInsert?(text: string, drawing?: Blob): void
+  onSheet(pages: Blob[]): Promise<void>
+  /** Ouverture directe d'une page demandée par le ruban. */
+  request?: { section: 'formulas'; at: number } | null
 }
 
 /** Place et taille de la fenêtre, gardées d'une ouverture à l'autre. */
@@ -40,6 +44,7 @@ const windowState = { size: '' as '' | 'mini' | 'full', left: false, pos: null a
 /** Le menu, par famille. Les outils à dessin (poutres…) gardent leur propre fenêtre. */
 const TOOLS: Record<string, true> = { beam: true, continuous: true, truss: true, section: true, stats: true, graph: true, units: true }
 const MENU: [string, [string, string, string][]][] = [
+  ['Aide-mémoire', [['formulas', '📚', 'Formulaire']]],
   ['Calcul', [['calculator', '🧮', 'Calculatrice'], ['systems', '🔗', 'Systèmes d’équations'], ['equations', '🟰', 'Équations'], ['matrices', '🔢', 'Matrices'], ['algebra', '✖️', 'Algèbre'], ['complex', 'ℂ', 'Nombres complexes'], ['trigonometry', '📐', 'Trigonométrie']]],
   ['Analyse', [['derivatives', '∂', 'Dérivées'], ['integrals', '∫', 'Intégrales'], ['limits', '∞', 'Limites et séries']]],
   ['Génie civil', [['concrete', '🏗️', 'Béton armé'], ['beam', '➖', 'Poutre'], ['continuous', '🌉', 'Poutre hyperstatique'], ['frames', '⛩️', 'Portiques'], ['truss', '🔺', 'Treillis'], ['section', '▭', 'Sections'], ['materials', '🧱', 'Résistance des matériaux'], ['hydraulics', '💧', 'Hydraulique'], ['soils', '⛰️', 'Géotechnique']]],
@@ -47,7 +52,7 @@ const MENU: [string, [string, string, string][]][] = [
 ]
 const titleOf = (section: string) => MENU.flatMap(([, items]) => items).find(([id]) => id === section)?.[2] ?? 'Historique'
 
-export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
+export function SciModule({ onClose, onTool, onCalculator, onInsert, onSheet, request }: Props) {
   const [state, setState] = useState(draft)
   const update = (patch: Partial<typeof draft>) => { Object.assign(draft, patch); setState({ ...draft }) }
   const section = state.section, setSection = (s: Section) => update({ section: s })
@@ -78,6 +83,7 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
 
   const refresh = () => allHistory<Entry>().then((list) => setEntries(list.sort((a, b) => b.at - a.at)), () => {})
   useEffect(() => { refresh() }, [])
+  useEffect(() => { if (request) { update({ section: request.section }); if (windowState.size === 'mini') place({ size: '' }) } }, [request])
 
   const lines = state.lines.slice(0, state.n)
   const edit = (i: number, value: string) => { update({ lines: state.lines.map((l, k) => (k === i ? value : l)) }); setResult(null); setError('') }
@@ -172,6 +178,7 @@ export function SciModule({ onClose, onTool, onCalculator, onInsert }: Props) {
       {(section === 'materials' || section === 'frames' || section === 'hydraulics' || section === 'soils' || section === 'proba') && (
         <Sheets key={section} group={section} level={state.level} setLevel={setLevel} onInsert={onInsert} onSaved={(data, l, summary) => remember('sheet', l[0], summary, l, data)} />
       )}
+      {section === 'formulas' && <Formulas onInsert={onInsert} onSheet={onSheet} />}
       {section === 'equations' && <Equations level={state.level} setLevel={setLevel} onInsert={onInsert} onSaved={(q, summary) => remember('equation', 'Équation', summary, [q])} />}
       {section === 'matrices' && <Matrices level={state.level} setLevel={setLevel} onInsert={onInsert} onSaved={(data, l, summary) => remember('matrix', l[0], summary, l, data)} />}
 

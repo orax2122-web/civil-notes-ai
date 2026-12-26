@@ -248,3 +248,10 @@ footer[hidden] { display:none; }
 .overlay.side .pair input, .overlay.side fieldset input { min-width:0; }
 .overlay.side fieldset input { flex:1 1 92px; width:92px; }
 .overlay.side fieldset select { flex:1 1 100%; }
+
+.sci-shapes { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px; }
+.sci-shapes article { display:flex; flex-direction:column; gap:4px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px; font-size:14px; overflow-wrap:anywhere; }
+.sci-shapes h3 { margin:0; font-size:15px; }
+.sci-figure { background:#fff; border-radius:8px; }
+.sci-figure svg { display:block; width:100%; height:auto; }
+.sci-shapes button { margin-top:auto; }

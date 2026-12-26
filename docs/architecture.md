@@ -164,3 +164,7 @@ Fenêtre flottante dans la zone de la page ; insertion du résultat ou de la dé
 ## 0.25 : réorganisation
 
 Menu par familles dans la calculatrice ; fenêtres d'outils non bloquantes à côté de la feuille ; doublons Équations, Matrices et Intégrale retirés du ruban.
+
+## 0.26 : formulaire
+
+Figures dessinées en SVG (`shapes.ts`), feuilles A4 générées en image (`formulaSheet.ts`).

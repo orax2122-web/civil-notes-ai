@@ -41,3 +41,26 @@ describe('sauvegarde et recherche', () => {
   })
   it('refuse un fichier étranger', () => expect(() => parseBackup('{"a":1}')).toThrow())
 })
+
+import { grab, protractor, snapper, square, turn, RADIUS, SQUARE } from '../src/instruments'
+
+describe('équerre et rapporteur', () => {
+  const pose = () => ({ x: 100, y: 500, angle: 0 })
+  it('guide le trait le long des trois côtés de l’équerre', () => {
+    const t = square(pose())
+    expect(snapper(t, [200, 505], 1)!([250, 512])[1]).toBeCloseTo(501)
+    expect(snapper(t, [96, 400], 1)!([90, 350])[0]).toBeCloseTo(99)
+    const q = snapper(t, [100 + SQUARE / 2, 500 - SQUARE / 2], 0)!([100 + SQUARE / 4 + 9, 500 - (3 * SQUARE) / 4 + 9])
+    expect((q[0] - 100) + (500 - q[1])).toBeCloseTo(SQUARE)
+    expect(snapper(t, [700, 100], 1)).toBeUndefined()
+    expect(grab(t, [130, 470])).toEqual({ rotate: false })
+  })
+  it('trace un arc et une base avec le rapporteur, et le tourne', () => {
+    const t = protractor(pose())
+    const [x, y] = snapper(t, [100, 500 - RADIUS - 4], 0)!([180, 320])
+    expect(Math.hypot(x - 100, y - 500)).toBeCloseTo(RADIUS)
+    expect(snapper(t, [200, 504], 0)!([260, 530])[1]).toBeCloseTo(500)
+    turn(t, [200, 500])
+    expect(t.pose.angle).toBeCloseTo(Math.PI / 2)
+  })
+})
