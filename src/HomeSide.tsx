@@ -23,31 +23,33 @@ interface Props {
 }
 
 export function HomeSide({ view, folders, counts, onView, onSettings, onNewFolder, onRenameFolder, onDeleteFolder }: Props) {
-  const [closed, setClosed] = useState<Set<string>>(new Set())
+  const [toggled, setToggled] = useState<Set<string>>(new Set())
   const [manage, setManage] = useState(false)
   const row = (id: View, icon: string, label: string, count: number) => (
     <button className="side-row" aria-current={view === id ? 'true' : undefined} onClick={() => onView(id)}>
       <span aria-hidden="true">{icon}</span><span>{label}</span><small>{count}</small>
     </button>
   )
-  const toggle = (id: string) => setClosed((old) => { const next = new Set(old); if (!next.delete(id)) next.add(id); return next })
+  // Les dossiers d'un programme d'études sont nombreux : ils sont repliés au départ.
+  const closed = (id: string) => toggled.has(id) !== id.startsWith('prog-')
+  const toggle = (id: string) => setToggled((old) => { const next = new Set(old); if (!next.delete(id)) next.add(id); return next })
 
   const tree = (parentId: string | null, depth: number): React.ReactNode => folders.filter((f) => f.parentId === parentId).map((f) => {
     const children = folders.some((c) => c.parentId === f.id)
     return (
       <div key={f.id}>
-        <div className="side-folder" style={{ paddingLeft: depth * 16 }}>
-          {children ? <button className="twist" aria-label={`${closed.has(f.id) ? 'Déplier' : 'Replier'} ${f.name}`} onClick={() => toggle(f.id)}>{closed.has(f.id) ? '›' : '⌄'}</button> : <span className="twist" />}
+        <div className="side-folder" style={{ paddingLeft: depth * 10 }}>
+          {children ? <button className="twist" aria-label={`${closed(f.id) ? 'Déplier' : 'Replier'} ${f.name}`} onClick={() => toggle(f.id)}>{closed(f.id) ? '›' : '⌄'}</button> : <span className="twist" />}
           {row(f.id, '📁', f.name, counts.folder(f.id))}
         </div>
         {manage && (
-          <div className="side-manage" style={{ paddingLeft: depth * 16 + 40 }}>
+          <div className="side-manage" style={{ paddingLeft: depth * 10 + 40 }}>
             <button aria-label={`Renommer le dossier ${f.name}`} onClick={() => onRenameFolder(f)}>Renommer</button>
             <button aria-label={`Sous-dossier dans ${f.name}`} onClick={() => onNewFolder(f.id)}>+ Sous-dossier</button>
             <button aria-label={`Supprimer le dossier ${f.name}`} onClick={() => onDeleteFolder(f)}>Supprimer</button>
           </div>
         )}
-        {!closed.has(f.id) && tree(f.id, depth + 1)}
+        {!closed(f.id) && tree(f.id, depth + 1)}
       </div>
     )
   })

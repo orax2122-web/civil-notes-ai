@@ -95,3 +95,15 @@ describe('redessin partiel', () => {
     expect(changedArea([a, b], [b, a])).toBe('all')
   })
 })
+
+import { folderLabel, programFolders } from '../src/program'
+
+describe('dossiers du programme', () => {
+  const folders = programFolders()
+  it('donne à chaque cours ses trois dossiers, sans doublon', () => {
+    expect(new Set(folders.map((f) => f.id)).size).toBe(folders.length)
+    expect(folders.filter((f) => f.name === 'Devoirs')).toHaveLength(50)
+    expect(folders.every((f) => !f.parentId || folders.some((p) => p.id === f.parentId))).toBe(true)
+    expect(folderLabel(folders, folders.find((f) => f.name === 'Devoirs')!)).toBe('FRAN1500 · Devoirs')
+  })
+})

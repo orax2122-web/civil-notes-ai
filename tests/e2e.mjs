@@ -82,12 +82,12 @@ await page.getByLabel('Rechercher').fill('')
 
 await click('+ Page'); await page.getByText('Page 2 / 2').waitFor()
 await click('Modèle de page'); await page.getByLabel('Modèle', { exact: true }).selectOption('axes'); await click('OK')
-await click('+ Dossier'); await page.getByLabel('Nom').fill('GCIV2010'); await click('OK')
+await click('+ Dossier'); await page.getByLabel('Nom').fill('TEST100'); await click('OK')
 await click('+ Cahier'); await page.getByLabel('Nom').fill('Statique'); await click('OK')
 
 // Rechargement immédiat après la dernière action : rien ne doit être perdu.
 await page.reload(); await page.getByText('✓ Enregistré').waitFor()
-await page.getByText('📁 GCIV2010').waitFor()
+await page.getByText('📁 TEST100').waitFor()
 assert.equal((await elements()).length, 3, 'persistance après rechargement')
 
 const [download] = await Promise.all([page.waitForEvent('download'), openFile().then(() => page.getByRole('menuitem', { name: /Créer une copie de secours/ }).click())])
@@ -96,7 +96,7 @@ assert.equal(backup.pages.length, 3, 'sauvegarde complète')
 
 // Règle : un trait tremblé tracé contre son bord doit ressortir parfaitement droit.
 await openBooks()
-await page.getByText('Statique').first().click()
+await page.getByText('Statique', { exact: false }).filter({ hasText: '📓' }).first().click()
 await click('Stylo'); await click('Règle'); await click('Ajuster à l\'écran')
 const c = await page.getByTestId('canvas').boundingBox()
 Object.assign(box, c)

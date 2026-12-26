@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Canvas, type Area, type CanvasHandle, type Settings, type Tool } from './Canvas'
 import { diff, load, write } from './db'
-import { DEFAULT_PAPER, MM, TEMPLATES, mergeLibrary, newPage, parseBackup, search, uid, withoutTrash, BOOKMARK_COLORS, NOTE_COLORS, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
+import { DEFAULT_PAPER, MM, TEMPLATES, mergeById, mergeLibrary, newPage, parseBackup, search, uid, withoutTrash, BOOKMARK_COLORS, NOTE_COLORS, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
 import { canChoosePlace, saveFile } from './files'
 import { capture, exportPdf, pngBytes } from './export'
 import { addAsset, preparePhoto, readPdf } from './assets'
@@ -14,6 +14,7 @@ import { Home, type HomeWallpaper } from './Home'
 import { bounds } from './geometry'
 import { THEMES } from './themes'
 import { beforeHandOver, isOwner } from './single'
+import { programFolders } from './program'
 import { RecordingItem, clock, useRecorder } from './Audio'
 import { SciModule } from './sci/SciModule'
 import { backupAge, canShare, lastBackup, markBackup, needsBackup, shareFile } from './safety'
@@ -143,6 +144,13 @@ export default function App() {
       (l) => {
         if (stop) return
         if (l.notebooks.length) { libRef.current = l; setLib(l) } else mutate(() => firstLibrary())
+        // Les dossiers du programme sont créés une seule fois : ceux qu'on supprime ne reviennent pas.
+        try {
+          if (!localStorage.getItem('cn:program')) {
+            mutate((old) => ({ ...old, folders: mergeById(old.folders, programFolders()) }))
+            localStorage.setItem('cn:program', '1')
+          }
+        } catch { /* stockage refusé */ }
         navigator.storage?.persist?.().catch(() => {})
       },
       () => { if (!stop) { libRef.current = firstLibrary(); setLib(libRef.current); setStatus('error') } },
@@ -664,7 +672,7 @@ export default function App() {
   const tree = (parentId: string | null) => (
     <>
       {lib.folders.filter((f) => f.parentId === parentId).map((f) => (
-        <details key={f.id} open>
+        <details key={f.id} open={!f.id.startsWith('prog-')}>
           <summary>📁 {f.name}</summary>
           <div className="folder-actions">
             <button onClick={() => addNotebook(f.id)}>+ cahier</button>

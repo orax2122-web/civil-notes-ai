@@ -198,3 +198,7 @@ Rangement manuel (`Notebook.order`, tri « mon ordre »), dossier, renommage et 
 ## 0.36 : fenêtre unique et dessin partiel
 
 `single.tsx` (Web Locks : une seule fenêtre écrit) ; `paint.ts` (seule la zone modifiée de la feuille est redessinée).
+
+## 0.37 : dossiers du programme
+
+`program.ts` : dossiers créés une seule fois (clé `cn:program`), repliés au départ.

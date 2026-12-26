@@ -3,6 +3,7 @@ import { getAsset } from './db'
 import { renderPage } from './export'
 import { fold, search, type Folder, type Library, type Notebook, type Page } from './model'
 import { HomeSide, folderTree, type View } from './HomeSide'
+import { folderLabel } from './program'
 
 // Les vignettes sont préparées une par une et gardées tant que la page ne change pas.
 const thumbs = new Map<string, string>()
@@ -103,7 +104,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   const trashed = notes(trash).filter((n) => n.notebook.deletedAt)
   const inFolder = (id: string) => { const ids = folderTree(library.folders, id); return all.filter((n) => n.notebook.folderId && ids.has(n.notebook.folderId)) }
   const shown = view === 'all' ? all : view === 'fav' ? all.filter((n) => n.notebook.favorite) : view === 'trash' ? trashed : inFolder(view)
-  const title = view === 'all' ? 'Toutes mes notes' : view === 'fav' ? 'Favoris' : view === 'trash' ? 'Corbeille' : library.folders.find((f) => f.id === view)!.name
+  const title = view === 'all' ? 'Toutes mes notes' : view === 'fav' ? 'Favoris' : view === 'trash' ? 'Corbeille' : folderLabel(library.folders, library.folders.find((f) => f.id === view)!)
   function show(v: View) { setView(v); setMoving(false); setQuery(''); if (innerWidth <= 900) setPanel(false) }
   const word = fold(query.trim())
   const found = new Set(search(library, query).map((r) => r.notebook.id))
@@ -122,7 +123,8 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
     onReorder(arrange(all).map((n) => (part.has(n.notebook.id) ? queue.shift()! : n.notebook.id)))
   }
   const chosen = all.find((n) => n.notebook.id === menu)?.notebook
-  const folderName = (id: string | null) => library.folders.find((f) => f.id === id)?.name
+  const folderName = (id: string | null) => { const f = library.folders.find((x) => x.id === id); return f && folderLabel(library.folders, f) }
+  const folderPath = (f: Folder): string => { const up = library.folders.find((x) => x.id === f.parentId); return up ? `${folderPath(up)} / ${f.name}` : f.name }
 
   /** Mode « déplacer » : la liste entière, dans son ordre actuel, qui devient « mon ordre ». */
   function startMoving() {
@@ -245,7 +247,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
               <label>Ranger dans un dossier
                 <select value={chosen.folderId ?? ''} onChange={(e) => onFolder(chosen, e.target.value || null)}>
                   <option value="">(aucun)</option>
-                  {library.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                  {library.folders.map((f) => <option key={f.id} value={f.id}>{folderPath(f)}</option>)}
                 </select>
               </label>
             )}
