@@ -67,6 +67,7 @@ const item = (name) => page.getByRole('menuitem', { name }).click()
 assert.equal((await saved()).find((p) => p.id === 'p1').elements.length, 1, 'ancienne note intacte')
 
 await page.getByTestId('office-input').setInputFiles(pdfFile)
+await page.getByRole('dialog', { name: 'Importer des documents' }).getByRole('button', { name: /^Importer \(/ }).click()
 await page.getByText('2 page(s) importée(s)', { exact: false }).waitFor()
 const cdp = await context.newCDPSession(page)
 let box = await page.getByTestId('canvas').boundingBox()

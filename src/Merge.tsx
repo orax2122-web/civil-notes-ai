@@ -61,6 +61,7 @@ export function MergeDialog({ notebooks, onCancel, onAssemble }: Props) {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [viewing, setViewing] = useState<MergePart | null>(null)
+  const [shelf, setShelf] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const total = parts.reduce((n, p) => n + p.count, 0)
 
@@ -108,14 +109,24 @@ export function MergeDialog({ notebooks, onCancel, onAssemble }: Props) {
         </ol>
         <input ref={input} data-testid="merge-input" type="file" accept=".pdf,application/pdf" multiple hidden
           onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; addFiles(f) }} />
-        {notebooks.length > 0 && (
-          <select aria-label="Ajouter un cahier" value="" onChange={(e) => {
-            const n = notebooks.find((x) => x.id === e.target.value)
-            if (n) setParts([...parts, { key: uid(), kind: 'notebook', id: n.id, name: n.name, count: n.pages.length, pages: n.pages }])
-          }}>
-            <option value="">📓 Ajouter un cahier déjà dans l’application…</option>
-            {notebooks.map((n) => <option key={n.id} value={n.id}>{n.name} ({n.pages.length} p.)</option>)}
-          </select>
+        {notebooks.length > 0 && <button onClick={() => setShelf(true)}>📓 Ajouter un cahier déjà dans l’application</button>}
+        {shelf && (
+          <div className="merge-viewer" role="dialog" aria-label="Choisir un cahier">
+            <div className="merge-bar"><b>Choisir un cahier</b><button onClick={() => setShelf(false)}>Fermer</button></div>
+            <div className="merge-page shelf">
+              <div className="merge-grid">
+                {notebooks.map((n) => (
+                  <button key={n.id} className="shelf-item" onClick={() => {
+                    setParts((old) => [...old, { key: uid(), kind: 'notebook', id: n.id, name: n.name, count: n.pages.length, pages: n.pages }])
+                    setShelf(false)
+                  }}>
+                    <span className="merge-cover"><Cover part={{ key: n.id, kind: 'notebook', id: n.id, name: n.name, count: n.pages.length, pages: n.pages }} /></span>
+                    <b>{n.name}</b><small>{n.pages.length} page{n.pages.length > 1 ? 's' : ''}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
         )}
         <label>Nom<input aria-label="Nom du document" value={name} onChange={(e) => setName(e.target.value)} /></label>
         {busy && <p role="status">{busy}</p>}

@@ -4,6 +4,7 @@ import { renderPage } from './export'
 import { fold, search, type Folder, type Library, type Notebook, type Page } from './model'
 import { HomeSide, folderTree, type View } from './HomeSide'
 import { folderLabel } from './program'
+import { FolderPicker } from './FolderPicker'
 import { Grip, useSidePanel } from './Grip'
 
 // Les vignettes sont préparées une par une et gardées tant que la page ne change pas.
@@ -79,7 +80,7 @@ function useBackdrop(wallpaper?: HomeWallpaper | null) {
 
 type Sort = 'date' | 'nom' | 'ordre'
 
-interface Props { library: Library; beside: boolean; onOpen(pageId: string): void; onNew(folderId: string | null): void; onImport(): void; onFavorite(n: Notebook): void; onClose(): void; wallpaper?: HomeWallpaper | null
+interface Props { library: Library; beside: boolean; onOpen(pageId: string): void; onNew(folderId: string | null): void; onImport(folderId: string | null): void; onFavorite(n: Notebook): void; onClose(): void; wallpaper?: HomeWallpaper | null
   /** Cahiers de la corbeille, et la bibliothèque complète pour leurs vignettes. */
   trash: Library
   onRestore(n: Notebook): void; onPurge(ids: string[]): void; onSettings(): void
@@ -93,6 +94,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>(() => (localStorage.getItem('cn:sort') as Sort) || 'date')
   const [menu, setMenu] = useState<string | null>(null)
+  const [filing, setFiling] = useState(false)
   const [moving, setMoving] = useState(false)
   const [drag, setDrag] = useState<{ id: string; pointer: number; x: number; y: number; scroll: number; dx: number; dy: number; over: string } | null>(null)
   const screen = useRef<HTMLDivElement>(null)
@@ -146,7 +148,6 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   }
   const chosen = all.find((n) => n.notebook.id === menu)?.notebook
   const folderName = (id: string | null) => { const f = library.folders.find((x) => x.id === id); return f && folderLabel(library.folders, f) }
-  const folderPath = (f: Folder): string => { const up = library.folders.find((x) => x.id === f.parentId); return up ? `${folderPath(up)} / ${f.name}` : f.name }
 
   /** Mode « déplacer » : la liste entière, dans son ordre actuel, qui devient « mon ordre ». */
   function startMoving() {
@@ -233,7 +234,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
         <button aria-label="Afficher les dossiers" aria-pressed={side.open} onClick={() => side.choose(!side.open)}>☰</button>
         <h1>Mes notes</h1>
         <input type="search" aria-label="Chercher dans mes notes" placeholder="Chercher dans mes notes" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <button onClick={onImport}>📥 Importer</button>
+        <button onClick={() => onImport(folder?.id ?? null)}>📥 Importer</button>
         <button onClick={onClose}>Reprendre</button>
       </div>
       {moving && (
@@ -254,6 +255,9 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
           <button aria-label="Nouveau dossier ici" title="Nouveau dossier" onClick={() => onNewFolder(folder.id)}>＋📁</button>
           <button aria-label="Fermer la fenêtre" onClick={() => { setPast([]); show('all', false) }}>✕</button>
         </nav>
+      )}
+      {folder && !moving && (
+        <button className="primary import-here" onClick={() => onImport(folder.id)}>📥 Importer dans ce dossier</button>
       )}
       {folder && !word && !moving && inside.length > 0 && tiles(inside)}
       {!word && !moving && view === 'all' && library.folders.some((f) => !f.parentId) && (
@@ -288,13 +292,9 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
             <h2>{chosen.name}</h2>
             <button onClick={startMoving}>✋ Déplacer</button>
             {library.folders.length > 0 && (
-              <label>Ranger dans un dossier
-                <select value={chosen.folderId ?? ''} onChange={(e) => onFolder(chosen, e.target.value || null)}>
-                  <option value="">(aucun)</option>
-                  {library.folders.map((f) => <option key={f.id} value={f.id}>{folderPath(f)}</option>)}
-                </select>
-              </label>
+              <button onClick={() => setFiling(true)}>📁 Ranger dans un dossier{folderName(chosen.folderId) ? ` (${folderName(chosen.folderId)})` : ''}</button>
             )}
+            {filing && <FolderPicker folders={library.folders} start={chosen.folderId} onCancel={() => setFiling(false)} onPick={(id) => { setFiling(false); setMenu(null); onFolder(chosen, id) }} />}
             <button onClick={() => { setMenu(null); onRename(chosen) }}>✏️ Renommer</button>
             <button className="danger" onClick={() => { setMenu(null); onDelete(chosen) }}>🗑 Supprimer</button>
             <button className="primary" onClick={() => setMenu(null)}>Terminé</button>

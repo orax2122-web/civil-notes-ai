@@ -114,7 +114,8 @@ await click('Fichier'); await page.getByRole('menuitem', { name: /Assembler des 
 const dialog = page.getByRole('dialog', { name: 'Assembler des PDF' })
 await dialog.getByTestId('merge-input').setInputFiles([await makePdf('A', 2, 500), await makePdf('B', 3, 600), { name: 'casse.pdf', mimeType: 'application/pdf', buffer: Buffer.from('non') }])
 await dialog.getByText('Non ajouté : casse.pdf.').waitFor()
-await dialog.getByLabel('Ajouter un cahier').selectOption({ label: 'Mon premier cahier (1 p.)' })
+await dialog.getByRole('button', { name: /Ajouter un cahier/ }).click()
+await page.getByRole('dialog', { name: 'Choisir un cahier' }).getByRole('button', { name: /Mon premier cahier/ }).click()
 await dialog.getByRole('button', { name: 'Avancer B' }).click()
 // Les documents se voient, et on peut les feuilleter avant d'assembler.
 await dialog.locator('.merge-cover img').nth(2).waitFor()
@@ -133,12 +134,27 @@ assert.equal(merged.getPageCount(), 6)
 
 // Les dossiers s'ouvrent comme des fenêtres : sous-dossiers, retour, fermeture.
 await click('Mes notes')
-const tile = (name) => page.getByTestId('folders').getByRole('button', { name })
+const tile = (name) => page.getByTestId('folders').getByRole('button', { name: new RegExp(`^(📁)?\\s*${name}`) })
 await tile('2e année').click(); await tile('Hiver').click(); await tile('GCIV2210').click()
 assert.equal(await page.getByTestId('folders').locator('.folder-tile').count(), 3)
 await page.getByRole('button', { name: 'Fenêtre précédente' }).click(); await tile('GCIV2210').waitFor()
 await page.getByRole('button', { name: 'Dossier parent' }).click(); await tile('Automne').waitFor()
 await page.getByRole('button', { name: 'Fermer la fenêtre' }).click(); await tile('1re année').waitFor()
+
+// Importer depuis un dossier : aperçu, choix, puis le document arrive dans ce dossier.
+await tile('1re année').click(); await tile('Automne').click(); await tile('MATH1073').click(); await tile('Devoirs').click()
+const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: '📥 Importer dans ce dossier' }).click()])
+await chooser.setFiles([await makePdf('Devoir', 2, 500)])
+const incoming = page.getByRole('dialog', { name: 'Importer des documents' })
+await incoming.locator('.merge-cover img').waitFor()
+await incoming.getByRole('button', { name: 'Changer de dossier' }).click()
+const picker = page.getByRole('dialog', { name: 'Choisir un dossier' })
+await picker.getByRole('button', { name: 'Mes notes' }).click()
+for (const n of ['2e année', 'Hiver', 'GCIV2210', 'Examens']) await picker.getByRole('button', { name: new RegExp(`^(📁)?\\s*${n}`) }).click()
+await picker.getByRole('button', { name: 'Importer ici' }).click()
+await incoming.getByRole('button', { name: 'Importer (1)' }).click()
+await page.getByText('Page 1 / 2').waitFor()
+assert.equal(await page.evaluate(() => new Promise((res) => { indexedDB.open('civil-notes-ai').onsuccess = (e) => { e.target.result.transaction('notebooks').objectStore('notebooks').getAll().onsuccess = (x) => res(x.target.result.find((n) => n.name === 'Devoir').folderId) } })), 'prog-2-2-01-3')
 
 assert.deepEqual(errors, [])
 console.log('E2E fenêtre unique et dessin : OK')

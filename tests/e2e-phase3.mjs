@@ -66,7 +66,10 @@ const openPanel = async (button) => {
 }
 const openFile = () => openPanel('Fichier'), openBooks = () => openPanel('Menu')
 const item = (name) => page.getByRole('menuitem', { name }).click()
-const load = (name, buffer) => page.getByTestId('office-input').setInputFiles({ name, mimeType: 'application/octet-stream', buffer })
+const load = async (name, buffer) => {
+  await page.getByTestId('office-input').setInputFiles({ name, mimeType: 'application/octet-stream', buffer })
+  await page.getByRole('dialog', { name: 'Importer des documents' }).getByRole('button', { name: /^Importer \(/ }).click()
+}
 const download = async (trigger, file) => {
   const [d] = await Promise.all([page.waitForEvent('download'), trigger()])
   await d.saveAs(`${out}/${file}`)

@@ -370,3 +370,16 @@ footer[hidden] { display:none; }
 .merge-bar button { min-width:44px; min-height:40px; }
 .merge-page { flex:1; min-height:0; overflow:auto; display:flex; justify-content:center; align-items:flex-start; padding:10px; background:var(--bg); }
 .merge-page img { max-width:100%; box-shadow:0 2px 12px #0005; }
+/* Fenêtres de choix : importation, dossier, cahier. */
+.overlay.top { z-index:40; }
+.dialog.picker { width:min(760px, 96vw); height:80vh; }
+.dialog.picker .explorer-bar { margin:-18px -18px 0; border-radius:14px 14px 0 0; }
+.picker-body { flex:1; min-height:0; overflow-y:auto; }
+.picker .actions { justify-content:flex-end; }
+.destination { display:flex; align-items:center; gap:10px; }
+.destination span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.merge-page.shelf { display:block; }
+.shelf .merge-grid { overflow:visible; }
+.shelf-item { display:flex; flex-direction:column; align-items:center; gap:4px; border:0; background:none; min-width:0; overflow-wrap:anywhere; }
+.shelf-item small { color:var(--muted); }
+.import-here { margin:4px 0; min-height:44px; }

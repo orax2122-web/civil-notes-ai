@@ -15,6 +15,7 @@ import { bounds } from './geometry'
 import { THEMES } from './themes'
 import { beforeHandOver, isOwner } from './single'
 import { programFolders } from './program'
+import { ImportWindow } from './ImportWindow'
 import { MergeDialog, type MergePart } from './Merge'
 import { Grip, useWidth } from './Grip'
 import { RecordingItem, clock, useRecorder } from './Audio'
@@ -103,6 +104,9 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [diag, setDiag] = useState(false)
   const [merging, setMerging] = useState(false)
+  // Fichiers choisis, montrés avant d'être importés ; et le dossier d'où l'on a demandé l'importation.
+  const [incoming, setIncoming] = useState<File[] | null>(null)
+  const importFolder = useRef<string | null>(null)
   const [calc, setCalc] = useState(false)
   const [sci, setSci] = useState(false)
   const [sciRequest, setSciRequest] = useState<{ section: 'formulas'; at: number } | null>(null)
@@ -266,6 +270,7 @@ export default function App() {
   if (!lib || !page || !notebook) return <Loading />
 
   const index = notebook.pageIds.indexOf(page.id)
+  const pickFiles = (folderId: string | null = null) => { importFolder.current = folderId; officeInput.current!.click() }
   const togglePanel = (name: 'file' | 'books') => { setSide(!(side && tab === name)); setTab(name) }
   const group = (label: string, children: ReactNode) => <div className="group"><div>{children}</div><small>{label}</small></div>
   const command = (icon: string, label: string, run: () => void) => <button className="command" onClick={run}><span aria-hidden="true">{icon}</span>{label}</button>
@@ -605,7 +610,7 @@ export default function App() {
     insertResult({ name: 'capture', image, maxScale: 0.5 }, onNewPage)
   }
 
-  async function importPdfs(files: File[]) {
+  async function importPdfs(files: File[], folderId: string | null = null) {
     for (const f of files) {
       setNotice(`Importation de ${f.name}…`)
       try {
@@ -615,7 +620,7 @@ export default function App() {
         const id = uid()
         const pages: Page[] = info.map((x, i) => ({ ...newPage(id, { ...DEFAULT_PAPER, template: 'blank', width: x.width, height: x.height, margin: 0 }), pdf: { asset: asset.id, index: i, text: x.text } }))
         const name = f.name.replace(/\.pdf$/i, '')
-        mutate((l) => ({ ...l, pages: [...l.pages, ...pages], notebooks: [...l.notebooks, { id, name, folderId: null, favorite: false, pageIds: pages.map((p) => p.id), updatedAt: Date.now() }] }))
+        mutate((l) => ({ ...l, pages: [...l.pages, ...pages], notebooks: [...l.notebooks, { id, name, folderId, favorite: false, pageIds: pages.map((p) => p.id), updatedAt: Date.now() }] }))
         open(pages[0].id)
         setNotice(`${name} : ${pages.length} page(s) importée(s). L'original est conservé.`)
       } catch (e) {
@@ -649,19 +654,19 @@ export default function App() {
     setDialog({ kind: 'saveas' })
   }
 
-  function addNotebookWith(name: string, make: (notebookId: string) => Page[]) {
+  function addNotebookWith(name: string, make: (notebookId: string) => Page[], folderId: string | null = null) {
     const id = uid(), pages = make(id)
-    mutate((l) => ({ ...l, pages: [...l.pages, ...pages], notebooks: [...l.notebooks, { id, name, folderId: null, favorite: false, pageIds: pages.map((p) => p.id), updatedAt: Date.now() }] }))
+    mutate((l) => ({ ...l, pages: [...l.pages, ...pages], notebooks: [...l.notebooks, { id, name, folderId, favorite: false, pageIds: pages.map((p) => p.id), updatedAt: Date.now() }] }))
     open(pages[0].id)
   }
 
   const askSheetMode = (name: string) => new Promise<'pdf' | 'table' | null>((resolve) =>
     setDialog({ kind: 'sheetmode', name, choose: (mode) => { setDialog(null); resolve(mode) } }))
 
-  async function importOffice(files: File[]) {
+  async function importOffice(files: File[], folderId: string | null = null) {
     for (const f of files) {
       const ext = f.name.split('.').pop()!.toLowerCase(), name = f.name.replace(/\.\w+$/, '')
-      if (ext === 'pdf') { await importPdfs([f]); continue }
+      if (ext === 'pdf') { await importPdfs([f], folderId); continue }
       if (['doc', 'xls', 'ppt'].includes(ext)) { setNotice(`Ancien format .${ext} : ouvrez-le dans Office et enregistrez-le en .${ext}x, puis réimportez.`); continue }
       if (!['docx', 'pptx', 'xlsx', 'csv'].includes(ext)) { setNotice(`Format non pris en charge : ${f.name}`); continue }
       const isSheet = ext === 'xlsx' || ext === 'csv'
@@ -675,7 +680,7 @@ export default function App() {
         const source = await addAsset(f.name, 'application/octet-stream', data)
         if (!rendered) {
           const text = sheets.flatMap((s) => [...s.cells.values()].map((c) => c.v)).join(' ').slice(0, 200_000)
-          addNotebookWith(name, (id) => [{ ...newPage(id), title: f.name, sheet: { source: source.id, name: f.name, text, edits: {}, comments: {} } }])
+          addNotebookWith(name, (id) => [{ ...newPage(id), title: f.name, sheet: { source: source.id, name: f.name, text, edits: {}, comments: {} } }], folderId)
         } else {
           const bgs: NonNullable<Page['bg']>[] = []
           for (const [i, r] of rendered.entries()) {
@@ -683,7 +688,7 @@ export default function App() {
             bgs.push({ asset: image.id, source: source.id, name: f.name, width: r.width, height: r.height, text: r.text, notes: r.notes })
           }
           // PowerPoint : un espace ligné sous chaque diapositive pour prendre des notes.
-          addNotebookWith(name, (id) => bgs.map((bg) => ({ ...newPage(id, { ...DEFAULT_PAPER, template: ext === 'pptx' ? 'lined' : 'blank', width: bg.width, height: ext === 'pptx' ? bg.height * 1.6 : bg.height, margin: ext === 'pptx' ? 10 : 0 }), bg })))
+          addNotebookWith(name, (id) => bgs.map((bg) => ({ ...newPage(id, { ...DEFAULT_PAPER, template: ext === 'pptx' ? 'lined' : 'blank', width: bg.width, height: ext === 'pptx' ? bg.height * 1.6 : bg.height, margin: ext === 'pptx' ? 10 : 0 }), bg })), folderId)
         }
         setNotice(`${f.name} importé. L'original est conservé intact.`)
       } catch (e) {
@@ -749,7 +754,7 @@ export default function App() {
       <input ref={wallpaperInput} data-testid="wallpaper-input" type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) chooseHomeWallpaper(f); e.target.value = '' }} />
       <input ref={photoInput} data-testid="photo-input" type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = '' }} />
       <input ref={imageInput} data-testid="image-input" type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = '' }} />
-      <input ref={officeInput} data-testid="office-input" type="file" accept=".docx,.xlsx,.pptx,.csv,.doc,.xls,.ppt,.pdf" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; importOffice(f) }} />
+      <input ref={officeInput} data-testid="office-input" type="file" accept=".docx,.xlsx,.pptx,.csv,.doc,.xls,.ppt,.pdf" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) setIncoming(f) }} />
       <input ref={file} type="file" accept=".json,.txt,application/json,text/plain" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importBackup(f); e.target.value = '' }} />
 
       {remind && status !== 'error' && needsBackup(lib, backedUp) && (
@@ -791,7 +796,7 @@ export default function App() {
           <>
             {group('Pages', command('📄', 'Page vierge', () => insertPage(newPage(notebook.id, page.paper), index + 1)))}
             {group('Fichiers', <>
-              {command('📥', 'Importer', () => officeInput.current!.click())}
+              {command('📥', 'Importer', () => pickFiles())}
               {!page.sheet && command('📷', 'Photo', () => photoInput.current!.click())}
               {!page.sheet && command('🖼', 'Image', () => imageInput.current!.click())}
             </>)}
@@ -904,7 +909,7 @@ export default function App() {
             wallpaper={homeWallpaper} beside={side && tab === 'file'} onClose={() => setHome(false)}
             onOpen={(id) => { open(id); setHome(false) }}
             onNew={(folderId) => addNotebook(folderId, () => setHome(false))}
-            onImport={() => { setHome(false); officeInput.current!.click() }}
+            onImport={(folderId) => pickFiles(folderId)}
             onFavorite={(n) => patchNotebook(n.id, { favorite: !n.favorite })} />
         )}
         {side && !(home && tab === 'books') && (
@@ -913,7 +918,7 @@ export default function App() {
               <div className="menu" role="menu" onClick={(e) => { if (innerWidth <= 900 && (e.target as HTMLElement).closest('[role=menuitem]')) setSide(false) }}>
                 <h2>Créer et ouvrir</h2>
                 <button role="menuitem" onClick={() => addNotebook(null)}>📓 Nouveau cahier</button>
-                <button role="menuitem" onClick={() => officeInput.current!.click()}>📥 Importer un fichier…<small>PDF, Word, Excel, PowerPoint, CSV</small></button>
+                <button role="menuitem" onClick={() => pickFiles()}>📥 Importer un fichier…<small>PDF, Word, Excel, PowerPoint, CSV</small></button>
                 <button role="menuitem" onClick={() => setMerging(true)}>📚 Assembler des PDF…<small>Réunir plusieurs documents en un seul</small></button>
                 <h2>Enregistrer</h2>
                 <p className="saved-info">✓ <b>Vos notes s’enregistrent toutes seules</b> dans l’application, sur cette tablette. Vous n’avez rien à faire.</p>
@@ -1052,6 +1057,10 @@ export default function App() {
         <ImageEditor image={editImage} onCancel={() => setEditImage(null)} onApply={(img) => { changeElements(page.elements.map((e) => (e.id === img.id ? img : e))); setEditImage(null) }} />
       )}
 
+      {incoming && (
+        <ImportWindow files={incoming} folders={lib.folders} folder={importFolder.current} onCancel={() => setIncoming(null)}
+          onImport={(files, folderId) => { setIncoming(null); setHome(false); importOffice(files, folderId) }} />
+      )}
       {merging && (
         <MergeDialog onCancel={() => setMerging(false)} onAssemble={assemble}
           notebooks={lib.notebooks.filter((n) => !lib.pages.some((p) => p.notebookId === n.id && p.sheet)).map((n) => ({ id: n.id, name: n.name, pages: n.pageIds.flatMap((id) => lib.pages.find((p) => p.id === id) ?? []) }))} />
