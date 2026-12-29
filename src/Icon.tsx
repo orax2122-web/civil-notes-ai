@@ -1,5 +1,6 @@
 /** Icônes dessinées pour l'application : un seul trait, la couleur du texte autour. */
 const PATHS = {
+  compass: '<circle cx="12" cy="5" r="2"/><path d="M11 7L6 20M13 7l5 13M8.500 14q3.500 2 7 0"/>',
   square: '<path d="M4 4v16h16zM8 12v4h4z"/>',
   protractor: '<path d="M3 17a9 9 0 0118 0zM12 17v-3M12 8v2M6 11l1.5 1.5M18 11l-1.5 1.5"/>',
   folder: '<path d="M3 6h6l2 3h10v10H3z"/>',

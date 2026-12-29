@@ -894,6 +894,7 @@ export default function App() {
                 <button aria-pressed={settings.marks !== false} onClick={() => set({ marks: settings.marks === false })}>Bords gradués (cm)</button>
                 <button title="Règle" aria-label="Règle" aria-pressed={settings.ruler} onClick={() => set({ ruler: !settings.ruler })}><Icon name="regle" />Règle</button>
                 <button title="Équerre" aria-label="Équerre" aria-pressed={!!settings.square} onClick={() => set({ square: !settings.square })}><Icon name="square" />Équerre</button>
+                <button title="Compas" aria-label="Compas" aria-pressed={!!settings.compass} onClick={() => set({ compass: !settings.compass })}><Icon name="compass" />Compas</button>
                 <button title="Rapporteur" aria-label="Rapporteur" aria-pressed={!!settings.protractor} onClick={() => set({ protractor: !settings.protractor })}><Icon name="protractor" />Rapporteur</button>
                                               </>)}
             </>}

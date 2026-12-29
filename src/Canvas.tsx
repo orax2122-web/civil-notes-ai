@@ -2,13 +2,14 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { MM, uid, type Element, type Page, type PenTool, type Pt } from './model'
 import { bounds, dist, hits, lassoSelect, recognize, transform, cutStroke, type Ruler, type XY } from './geometry'
 import { changedArea, elementBox, overlaps, type Box } from './paint'
+import { arcPoints, drawCompass, grabCompass, openCompass, turned, type CompassPart, type CompassPose } from './compass'
 import { clear, drawInstrument, grab, settle, protractor, ruler, snapper, square, turn, SQUARE, type Instrument, type Kind } from './instruments'
 import { drawElement, drawElements, drawPaper } from './render'
 import { imageFor, onAssetReady, pdfBackground } from './assets'
 
 export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand' | 'capture'
 export interface Area { x: number; y: number; w: number; h: number }
-export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean; wholeStroke?: boolean; marks?: boolean /* bords gradués, affichés sauf refus */ }
+export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean; wholeStroke?: boolean; compass?: boolean; marks?: boolean /* bords gradués, affichés sauf refus */ }
 export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[]; addNote(color: string): void; copy(): Element[]; paste(els: Element[]): void }
 interface Props { page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void }
 
@@ -20,6 +21,7 @@ type Action =
   | { k: 'move' | 'scale'; from: XY; base: Element[]; box: { x: number; y: number; w: number; h: number } }
   | { k: 'pan'; last: XY; from: XY }
   | { k: 'ruler'; tool: Instrument; last: XY; rotate: boolean; want: Instrument['pose'] }
+  | { k: 'compass'; part: CompassPart; last: XY; from: number; sweep: number; el?: Extract<Element, { type: 'stroke' }> }
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref) {
   const wrap = useRef<HTMLDivElement>(null)
@@ -43,6 +45,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const st = P.current.settings, p = poses.current
     return [...(st.ruler ? [ruler(p.ruler)] : []), ...(st.square ? [square(p.square)] : []), ...(st.protractor ? [protractor(p.protractor)] : [])]
   }
+  const compass = useRef<CompassPose>({ x: 400, y: 300, r: 40 * MM, angle: 0 })
   /** Instruments déjà en place, dans l'ordre d'arrivée : un nouveau venu ne les déplace pas. */
   const placed = useRef<Kind[]>([])
   function makeRoom() {
@@ -176,6 +179,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       c.beginPath(); c.arc(b.x + b.w + 6, b.y + b.h + 6, 8 / v.s, 0, 7); c.fill()
     }
     for (const tool of instruments()) drawInstrument(c, tool)
+    if (a?.k === 'compass' && a.el) drawElement(c, a.el, false)
+    if (P.current.settings.compass) drawCompass(c, compass.current, v.s)
   }
 
   function fit() {
@@ -184,6 +189,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     view.current = { s, x: (w - p.width * MM * s) / 2, y: 12 }
     const cx = (p.width * MM) / 2, cy = Math.min(p.height * MM, (h / s) / 2)
     poses.current = { ruler: { x: cx, y: cy, angle: 0 }, square: { x: cx - SQUARE / 2, y: cy + 100, angle: 0 }, protractor: { x: cx, y: cy + 80, angle: 0 } }
+    compass.current = { x: cx, y: cy, r: 40 * MM, angle: 0 }
     drawBase()
   }
 
@@ -384,6 +390,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (ev.pointerType === 'pen') penAt.current = Date.now()
     const start = (a: Action) => { action.current = { id: ev.pointerId, a } }
 
+    // Le compas passe avant les instruments plats : il se pose dessus pour prendre une mesure.
+    const part = st.compass ? grabCompass(compass.current, w, view.current.s) : null
+    if (part) {
+      const c = compass.current
+      const el = part === 'trace'
+        ? { id: uid(), type: 'stroke' as const, tool: (['ball', 'fountain', 'pencil', 'highlighter'] as const).find((t) => t === st.tool) ?? 'ball', color: st.color, size: st.size, pts: arcPoints(c, c.angle, 0) }
+        : undefined
+      return start({ k: 'compass', part, last: w, from: c.angle, sweep: 0, el })
+    }
     for (const tool of instruments().reverse()) {
       const held = grab(tool, w)
       if (held) return start({ k: 'ruler', tool, last: w, rotate: held.rotate, want: { ...tool.pose } })
@@ -478,6 +493,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         if (a.rotate) turn({ ...a.tool, pose: a.want }, w)
         else { a.want.x += w[0] - a.last[0]; a.want.y += w[1] - a.last[1]; a.last = w }
         settle(a.tool, instruments().filter((t) => t.kind !== a.tool.kind), a.want, !a.rotate)
+      } else if (a.k === 'compass') {
+        const c = compass.current
+        if (a.part === 'open') openCompass(c, w, view.current.s)
+        else if (a.part === 'move') { c.x += w[0] - a.last[0]; c.y += w[1] - a.last[1] }
+        else if (a.el) {
+          a.sweep = Math.max(-2 * Math.PI, Math.min(2 * Math.PI, a.sweep + turned(c.angle, Math.atan2(w[1] - c.y, w[0] - c.x))))
+          c.angle = a.from + a.sweep
+          a.el.pts = arcPoints(c, a.from, a.sweep)
+        }
+        a.last = w
       } else if (a.k === 'draw') {
         if (a.snapped) {
           // Le stylet repart après la pause : l'utilisateur écrivait encore, on reprend son trait.
@@ -502,7 +527,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     let predicted: Pt[] = []
     if (a.k === 'draw' && a.el.type === 'stroke' && a.edge === undefined && !a.snapped) predicted = (ev.getPredictedEvents?.() ?? []).slice(0, 3).map((p) => point(p, world(screen(p))))
-    if (a.k === 'draw' || a.k === 'lasso' || a.k === 'capture') drawTop(predicted)
+    if (a.k === 'draw' || a.k === 'lasso' || a.k === 'capture' || a.k === 'compass') drawTop(predicted)
     else drawBase()
   }
 
@@ -533,7 +558,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       clearTimeout(a.hold)
       const empty = a.el.type === 'shape' && !a.snapped && dist(a.el.pts[0], a.el.pts[1]) < 3
       if (!empty) commit([...els, a.el])
-    } else if (a.k === 'erase') { if (a.els !== els) commit(a.els) }
+    } else if (a.k === 'compass') { if (a.el && Math.abs(a.sweep) * compass.current.r > 4) commit([...els, a.el]) }
+    else if (a.k === 'erase') { if (a.els !== els) commit(a.els) }
     else if (a.k === 'pan') { const to = flipped(screen(ev)[1] - a.from[1]); if (to) P.current.onFlip(to) }
     else if (a.k === 'lasso') setSel(lassoSelect(els, a.poly))
     else if (a.k === 'capture') {

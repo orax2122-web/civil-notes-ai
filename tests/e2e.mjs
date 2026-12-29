@@ -110,6 +110,21 @@ assert.equal(all.length, n + 1, 'trait contre la règle')
 const ys = all.find((e) => e.type === 'stroke' && Math.abs(e.pts[0][1] - e.pts.at(-1)[1]) < 0.01).pts.map((p) => p[1])
 assert.ok(Math.max(...ys) - Math.min(...ys) < 0.01, 'règle')
 
+// Compas : la mine tournée d'un tour trace un cercle de rayon constant.
+{
+  await click('Règle'); await click('Compas')
+  const R = 40 * 96 / 25.4, cx = (210 * 96 / 25.4) / 2, cy = Math.min(297 * 96 / 25.4, c.height / zoom / 2)
+  const onScreen = (a) => [c.width / 2 + R * zoom * Math.cos(a), 12 + (cy + R * Math.sin(a)) * zoom]
+  const before = (await elements()).length
+  await stroke(Array.from({ length: 25 }, (_, i) => onScreen((i * 2 * Math.PI) / 24)))
+  const after = await elements()
+  assert.equal(after.length, before + 1, 'compas : un trait')
+  const circle = after.find((e) => e.type === 'stroke' && e.pts.length > 100 && e.pts.every(([x, y]) => Math.abs(Math.hypot(x - cx, y - cy) - R) < 1))
+  assert.ok(circle, 'compas : cercle de 4 cm')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/compas.png` })
+  await click('Compas'); await click('Règle')
+}
+
 // Équerre et rapporteur : ils s'affichent et un trait contre la base ressort droit.
 for (const [name, offset] of [['Équerre', 100], ['Rapporteur', 80]]) {
   await click('Règle'); await click(name)
