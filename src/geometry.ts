@@ -49,6 +49,7 @@ export function bounds(els: Element[]) {
     if (e.type === 'text') {
       const lines = e.text.split('\n')
       add(e.x, e.y)
+      if (e.cover) add(e.x + e.cover[0], e.y + e.cover[1])
       add(e.x + Math.max(...lines.map((l) => l.length)) * e.size * 0.55, e.y + lines.length * e.size * 1.3)
     } else for (const [x, y] of outline(e)) add(x, y)
   }
@@ -85,7 +86,7 @@ export function lassoSelect(els: Element[], poly: XY[]) {
 export function transform(e: Element, dx: number, dy: number, k = 1, ox = 0, oy = 0): Element {
   const fx = (x: number) => ox + (x - ox) * k + dx
   const fy = (y: number) => oy + (y - oy) * k + dy
-  if (e.type === 'text') return { ...e, x: fx(e.x), y: fy(e.y), size: e.size * k }
+  if (e.type === 'text') return { ...e, x: fx(e.x), y: fy(e.y), size: e.size * k, ...(e.cover ? { cover: [e.cover[0] * k, e.cover[1] * k] as [number, number] } : {}) }
   if (e.type === 'comment') return { ...e, x: fx(e.x), y: fy(e.y) }
   if (e.type === 'image') return { ...e, x: fx(e.x), y: fy(e.y), w: e.w * k, h: e.h * k }
   if (e.type === 'note') return { ...e, x: fx(e.x), y: fy(e.y), w: e.w * k, h: e.h * k, size: e.size * k }

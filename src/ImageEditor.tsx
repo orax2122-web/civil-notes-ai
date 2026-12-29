@@ -40,7 +40,7 @@ export function ImageEditor({ image, onApply, onCancel }: { image: ImageElement;
   return (
     <div className="overlay">
       <div className="dialog" role="dialog" aria-modal="true">
-        <h2>Retoucher la photo</h2>
+        <h2>Retoucher l’image</h2>
         <canvas ref={preview} className="preview" />
         <button type="button" onClick={() => setE({ ...e, rotate: ((e.rotate + 90) % 360) as ImageElement['rotate'], crop: { l: e.crop.b, t: e.crop.l, r: e.crop.t, b: e.crop.r } })}>↻ Tourner de 90°</button>
         {crop('Gauche', 'l')}{crop('Droite', 'r')}{crop('Haut', 't')}{crop('Bas', 'b')}

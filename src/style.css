@@ -523,3 +523,11 @@ footer u, .title-block u { text-decoration:none; text-transform:uppercase; font-
 .file-card > div { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; }
 .file-card video { max-width:min(520px, 70vw); max-height:40vh; }
 .file-chip { position:absolute; left:12px; bottom:12px; z-index:3; max-width:60%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+
+/* Modifier un fichier importé */
+.edit-doc { position:absolute; right:12px; top:8px; z-index:3; display:flex; gap:6px; }
+.edit-doc button { box-shadow:0 2px 8px #0003; }
+.dialog.text-editor { width:min(720px, 96vw); max-height:92vh; }
+.passages { overflow-y:auto; min-height:120px; flex:1; }
+.passages h3 { margin:10px 0 4px; font-size:12px; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); }
+.passages textarea { width:100%; resize:vertical; margin-bottom:4px; }

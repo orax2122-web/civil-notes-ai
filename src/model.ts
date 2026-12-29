@@ -10,7 +10,7 @@ export type Element =
   | NoteElement
   | { id: string; type: 'stroke'; tool: PenTool; color: string; size: number; pts: Pt[] }
   | { id: string; type: 'shape'; kind: ShapeKind; color: string; size: number; pts: [number, number][] }
-  | { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string }
+  | { id: string; type: 'text'; color: string; size: number; x: number; y: number; text: string; /** Cache blanc (largeur, hauteur) sous le texte, pour corriger un passage. */ cover?: [number, number] }
   | { id: string; type: 'comment'; color: string; size: number; x: number; y: number; text: string }
   | ImageElement
 

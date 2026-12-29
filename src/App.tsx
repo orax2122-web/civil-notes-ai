@@ -4,7 +4,7 @@ import { diff, load, write } from './db'
 import { DEFAULT_PAPER, MM, TEMPLATES, mergeById, mergeLibrary, newPage, parseBackup, search, uid, withoutTrash, BOOKMARK_COLORS, NOTE_COLORS, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
 import { canChoosePlace, saveFile } from './files'
 import { capture, exportPdf, pngBytes, renderPage } from './export'
-import { addAsset, preparePhoto, readPdf } from './assets'
+import { imageFor, addAsset, preparePhoto, readPdf } from './assets'
 import { makeBackup, restoreAssets } from './backup'
 import { ImageEditor } from './ImageEditor'
 import { Calculator } from './Calculator'
@@ -23,6 +23,9 @@ import { SciModule } from './sci/SciModule'
 import { Icon, type IconName } from './Icon'
 import { SaveAs } from './SaveAs'
 import { FileCard } from './FileCard'
+import { TextEditor } from './TextEditor'
+import { drawImage } from './render'
+import { writePassages } from './office/edit'
 import { fileSize, isText, textPages } from './anyfile'
 import { jpegOf, renderDocx } from './office/docx'
 import { toDocx, toPptx, toXlsx, type PageImage } from './office/write'
@@ -85,7 +88,7 @@ const pref = <T,>(key: string, fallback: T): T => {
 }
 const setPref = (key: string, v: unknown) => { try { localStorage.setItem('cn:' + key, JSON.stringify(v)) } catch { /* facultatif */ } }
 
-const isImage = (f: File) => f.type.startsWith('image/')
+const isImage = (f: File) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(f.name)
 
 export default function App() {
   const [full, setLib] = useState<Library | null>(null)
@@ -106,6 +109,12 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [diag, setDiag] = useState(false)
   const [merging, setMerging] = useState(false)
+  // Modification d'un fichier importé : fenêtre du texte, ou passage encadré à remplacer.
+  const [retouch, setRetouch] = useState(false)
+  const [correction, setCorrection] = useState<Area | null>(null)
+  const covering = useRef(false)
+  const toolBefore = useRef<Tool>('hand')
+  useEffect(() => { if (settings.tool !== 'capture') covering.current = false }, [settings.tool])
   // Dernier tracé fait avec un instrument, qu'on propose de déplacer ; puis l'outil à reprendre.
   const [traced, setTraced] = useState<string | null>(null)
   const resume = useRef<Tool | null>(null)
@@ -210,6 +219,8 @@ export default function App() {
 
   const page = lib?.pages.find((p) => p.id === pageId) ?? lib?.pages.find((p) => p.id === lib.notebooks[0]?.pageIds[0])
   const notebook = lib?.notebooks.find((n) => n.id === page?.notebookId)
+  const officeKind = /\.docx$/i.test(page?.bg?.name ?? '') ? 'docx' : /\.pptx$/i.test(page?.bg?.name ?? '') ? 'pptx' : undefined
+  const imagePage = /\.(jpe?g|png|webp|gif|bmp|avif|svg)$/i.test(page?.bg?.name ?? '')
 
   const patchPage = (id: string, patch: Partial<Page>) => mutate((l) => ({ ...l, pages: l.pages.map((p) => (p.id === id ? { ...p, ...patch, updatedAt: Date.now() } : p)) }))
   const patchNotebook = (id: string, patch: Partial<Notebook>) => mutate((l) => ({ ...l, notebooks: l.notebooks.map((n) => (n.id === id ? { ...n, ...patch, updatedAt: Date.now() } : n)) }))
@@ -459,6 +470,9 @@ export default function App() {
           const read = /\.(csv|tsv)$/i.test(sheet.name) ? [readCsv(new TextDecoder().decode(a.data))] : await readXlsx(a.data)
           return new Blob([toCsv(applyEdits(read, sheet.edits)[0])], { type: 'text/csv' })
         }))
+      } else if (format === 'original') {
+        const bg = current.bg!, a = (await getAsset(bg.source))!
+        setNotice(await saveFile(`${name}.${bg.name.split('.').pop()}`, new Blob([a.data])))
       } else if (format === 'docx' || format === 'pptx' || format === 'xlsx') {
         setNotice(await saveFile(`${name}.${format}`, async () => {
           const images: PageImage[] = []
@@ -634,6 +648,7 @@ export default function App() {
   }
 
   async function showCapture(area?: Area) {
+    if (covering.current && area) return correct(area)
     try {
       const image = await capture(libRef.current.pages.find((p) => p.id === page!.id)!, area)
       if (image) setDialog({ kind: 'capture', image, url: image.toDataURL(), whole: !area })
@@ -711,6 +726,70 @@ export default function App() {
     }
     const info = await readPdf(data), asset = await addAsset(f.name, 'application/pdf', data)
     return info.map((x, i) => ({ ...newPage(id, { ...DEFAULT_PAPER, template: 'blank', width: x.width, height: x.height, margin: 0 }), pdf: { asset: asset.id, index: i, text: x.text } }))
+  }
+
+  /** Applique les corrections : une copie « (modifié) » est créée, l'original et son cahier restent intacts. */
+  async function applyText(edits: Map<number, string>) {
+    const bg = page!.bg!, kind = officeKind!
+    setRetouch(false)
+    setNotice('Mise à jour du fichier…')
+    try {
+      const made = await writePassages((await getAsset(bg.source))!.data, kind, edits)
+      const data = made.buffer.slice(made.byteOffset, made.byteOffset + made.byteLength) as ArrayBuffer
+      const rendered = await (kind === 'docx' ? renderDocx : renderPptx)(data, setNotice)
+      const base = `${bg.name.replace(/\.\w+$/, '').replace(/ \(modifié\)$/, '')} (modifié)`
+      const source = await addAsset(`${base}.${kind}`, 'application/octet-stream', data)
+      // Les annotations suivent leur numéro de page.
+      const before = notebook!.pageIds.map((pid) => libRef.current.pages.find((p) => p.id === pid)!).filter((p) => p.bg?.source === bg.source)
+      const bgs: NonNullable<Page['bg']>[] = []
+      for (const [i, r] of rendered.entries()) {
+        const image = await addAsset(`${base}-${i + 1}.jpg`, 'image/jpeg', r.jpeg)
+        bgs.push({ asset: image.id, source: source.id, name: `${base}.${kind}`, width: r.width, height: r.height, text: r.text, notes: r.notes })
+      }
+      addNotebookWith(base, (id) => bgs.map((next, i): Page => ({
+        ...newPage(id, { ...DEFAULT_PAPER, template: 'blank', width: next.width, height: next.height, margin: 0 }), bg: next,
+        elements: (before[i]?.elements ?? []).map((e) => ({ ...e, id: uid() })),
+      })), notebook!.folderId)
+      setNotice(`« ${base} » créé. L’original est intact.${rendered.length < before.length ? ' Le document a moins de pages : vérifiez vos annotations.' : ''}`)
+    } catch (e) {
+      console.error(e)
+      setNotice('La modification a échoué ; le fichier n’a pas changé.')
+    }
+  }
+
+  /** Retouche d'une image importée : un nouveau fond est calculé, le fichier d'origine est conservé. */
+  function retouchImage() {
+    setEditImage({ id: 'fond', type: 'image', color: '#000000', size: 1, x: 0, y: 0, w: page!.paper.width * MM, h: page!.paper.height * MM, asset: page!.bg!.asset, rotate: 0, crop: { l: 0, t: 0, r: 0, b: 0 }, brightness: 1 })
+  }
+  async function applyImage(img: ImageElement) {
+    setEditImage(null)
+    if (img.id !== 'fond') return changeElements(page!.elements.map((e) => (e.id === img.id ? img : e)))
+    const bg = page!.bg!, src = imageFor(img.asset), id = page!.id, paper = page!.paper
+    if (!src) return setNotice('L’image n’est pas encore chargée, réessayez.')
+    const side = img.rotate % 180 !== 0, cv = document.createElement('canvas')
+    cv.width = Math.max(1, Math.round((side ? src.height : src.width) * (1 - img.crop.l - img.crop.r)))
+    cv.height = Math.max(1, Math.round((side ? src.width : src.height) * (1 - img.crop.t - img.crop.b)))
+    const c = cv.getContext('2d')!
+    c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height)
+    drawImage(c, { ...img, w: cv.width, h: cv.height }, src)
+    const asset = await addAsset(bg.name, 'image/jpeg', await jpegOf(cv))
+    const width = img.w / MM, height = img.h / MM
+    patchPage(id, { bg: { ...bg, asset: asset.id, width, height }, paper: { ...paper, width, height } })
+    setNotice('Image retouchée. Le fichier d’origine est conservé.')
+  }
+
+  function correct(area: Area) {
+    covering.current = false
+    setSettings((s) => ({ ...s, tool: toolBefore.current }))
+    setCorrection(area)
+  }
+  function placeCorrection(text: string) {
+    const area = correction!, lines = text.trimEnd().split('\n')
+    // La taille suit la hauteur encadrée, sans dépasser la largeur.
+    const size = Math.max(8, Math.min(area.h / (lines.length * 1.3), area.w / (Math.max(1, ...lines.map((l) => l.length)) * 0.62)))
+    changeElements([...page!.elements, { id: uid(), type: 'text', x: area.x, y: area.y, size, color: '#111827', text: text.trimEnd(), cover: [area.w, area.h] }])
+    setCorrection(null)
+    setNotice('Passage corrigé. Annuler (↶) le remet comme avant.')
   }
 
   /** Tout autre fichier : un texte devient des pages lisibles, le reste est gardé tel quel. Rien n'est refusé. */
@@ -1123,6 +1202,18 @@ export default function App() {
               onOpen={(id) => open(id)} onClose={() => setSearching(false)} />
           )}
           {diag && <Diagnostic onClose={() => setDiag(false)} />}
+          {!home && !selected && (page.pdf || page.bg) && (
+            <div className="edit-doc">
+              {officeKind && <button onClick={() => setRetouch(true)}>✎ Modifier le texte</button>}
+              {imagePage && <button onClick={retouchImage}>✎ Retoucher l’image</button>}
+              {!officeKind && <button aria-pressed={settings.tool === 'capture' && covering.current} onClick={() => {
+                covering.current = true
+                if (settings.tool !== 'capture') toolBefore.current = settings.tool
+                setSettings((s) => ({ ...s, tool: 'capture' }))
+                setNotice('Encadrez le passage à corriger avec le stylet ou le doigt.')
+              }}>✎ Corriger un passage</button>}
+            </div>
+          )}
           {page.file && !home && <FileCard key={page.id} file={page.file} onNotice={setNotice} />}
           {!selected && traced && page.elements.some((e) => e.id === traced) && (
             <div className="float">
@@ -1176,7 +1267,23 @@ export default function App() {
       </footer>
 
       {editImage && (
-        <ImageEditor image={editImage} onCancel={() => setEditImage(null)} onApply={(img) => { changeElements(page.elements.map((e) => (e.id === img.id ? img : e))); setEditImage(null) }} />
+        <ImageEditor image={editImage} onCancel={() => setEditImage(null)} onApply={applyImage} />
+      )}
+      {retouch && officeKind && (
+        <TextEditor source={page.bg!.source} name={page.bg!.name} kind={officeKind} onCancel={() => setRetouch(false)} onApply={applyText} />
+      )}
+      {correction && (
+        <form className="overlay" onSubmit={(e) => { e.preventDefault(); placeCorrection(String(new FormData(e.currentTarget).get('text'))) }}>
+          <div className="dialog" role="dialog" aria-modal="true" aria-label="Corriger un passage">
+            <h2>Corriger un passage</h2>
+            <label>Nouveau texte<textarea name="text" aria-label="Nouveau texte" autoFocus rows={3} /></label>
+            <p className="save-note">Le passage encadré est caché par un fond blanc. Laissez vide pour seulement l’effacer. Dans un PDF exporté, l’ancien texte reste présent dessous : n’utilisez pas ceci pour cacher une information secrète.</p>
+            <div className="actions">
+              <button type="button" onClick={() => setCorrection(null)}>Annuler</button>
+              <button type="submit" className="primary">Remplacer</button>
+            </div>
+          </div>
+        </form>
       )}
 
       {incoming && (
@@ -1269,7 +1376,7 @@ export default function App() {
                 <button type="button" onClick={() => navigator.clipboard.writeText(dialog.text).then(() => setNotice('Texte copié.'), () => setNotice('Sélectionnez le texte pour le copier.'))}>Copier</button>
               </>
             ) : dialog.kind === 'saveas' ? (
-              <SaveAs name={notebook.name} sheet={!page.sheet ? 'none' : /\.(csv|tsv)$/i.test(page.sheet.name) ? 'csv' : 'xlsx'}
+              <SaveAs name={notebook.name} original={officeKind} sheet={!page.sheet ? 'none' : /\.(csv|tsv)$/i.test(page.sheet.name) ? 'csv' : 'xlsx'}
                 folders={lib.folders} folder={copyFolder === undefined ? notebook.folderId : copyFolder} onFolder={setCopyFolder} onClose={() => setDialog(null)} />
             ) : dialog.kind === 'paper' ? (
               <PaperForm paper={page.paper} onChange={(paper) => patchPage(page.id, { paper })} />

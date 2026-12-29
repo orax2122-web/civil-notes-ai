@@ -146,6 +146,7 @@ export function drawElement(c: CanvasRenderingContext2D, e: Element, done = true
     c.fillStyle = '#111827'; c.font = `${e.size}px system-ui, sans-serif`; c.textBaseline = 'top'
     wrapText(c, e.text, e.w - 20).forEach((l, i) => c.fillText(l, e.x + 10, e.y + e.size * 1.6 + i * e.size * 1.3))
   } else {
+    if (e.cover) { c.fillStyle = '#fff'; c.fillRect(e.x, e.y, e.cover[0], e.cover[1]); c.fillStyle = e.color }
     c.font = `${e.size}px system-ui, sans-serif`
     c.textBaseline = 'top'
     e.text.split('\n').forEach((l, i) => c.fillText(l, e.x, e.y + i * e.size * 1.3))

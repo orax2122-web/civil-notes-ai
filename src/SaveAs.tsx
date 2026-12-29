@@ -24,10 +24,11 @@ const SHEETS = (csvOnly: boolean): [string, Format[]][] => [
   ['Civil Notes', APP],
 ]
 
-interface Props { name: string; sheet: 'none' | 'xlsx' | 'csv'; folders: Folder[]; folder: string | null; onFolder(id: string | null): void; onClose(): void }
+interface Props { name: string; original?: 'docx' | 'pptx'; sheet: 'none' | 'xlsx' | 'csv'; folders: Folder[]; folder: string | null; onFolder(id: string | null): void; onClose(): void }
 
-export function SaveAs({ name, sheet, folders, folder, onFolder, onClose }: Props) {
-  const groups = sheet === 'none' ? PAGES : SHEETS(sheet === 'csv')
+export function SaveAs({ name, original, sheet, folders, folder, onFolder, onClose }: Props) {
+  const own: [string, Format[]][] = original ? [['Votre fichier', [f('original', original, original === 'docx' ? WORD : POINT, original === 'docx' ? 'Votre fichier Word' : 'Votre fichier PowerPoint', 'Texte modifiable, sans votre écriture à la main.')]]] : []
+  const groups = sheet === 'none' ? [...PAGES, ...own] : SHEETS(sheet === 'csv')
   const [format, setFormat] = useState(groups[0][1][0])
   const [picking, setPicking] = useState(false)
   const [big, setBig] = useState(false)

@@ -91,6 +91,24 @@ await openFile()
 assert.deepEqual(await download(() => item('Récupérer le fichier d’origine'), 'origine.docx'), word, 'original intact')
 
 // PowerPoint
+// Modifier le texte du fichier Word : une copie est créée, l'original reste.
+{
+  await page.getByRole('button', { name: '✎ Modifier le texte' }).click()
+  const box = page.getByRole('dialog', { name: 'Modifier le texte' })
+  const first = box.locator('textarea').first()
+  await first.waitFor()
+  const before = await first.inputValue()
+  await first.fill(`${before} CORRIGE`)
+  await box.getByRole('button', { name: 'Appliquer (1)' }).click()
+  await page.getByText('« Rapport (modifié) » créé', { exact: false }).waitFor({ timeout: 60000 })
+  await page.getByRole('button', { name: '✎ Modifier le texte' }).click()
+  assert.equal(await box.locator('textarea').first().inputValue(), `${before} CORRIGE`, 'texte enregistré dans le fichier')
+  await box.getByRole('button', { name: 'Annuler' }).click()
+  await page.getByRole('button', { name: 'Enregistrer un fichier' }).click()
+  await page.locator('input[name=format][value="original"]').check()
+  const [got] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Enregistrer', exact: true }).click()])
+  if (process.env.SHOTS) await got.saveAs(`${process.env.SHOTS}/modifie.docx`)
+}
 await load('Cours.pptx', slides)
 await page.getByText('Cours.pptx importé', { exact: false }).waitFor({ timeout: 60000 })
 assert.equal(await page.getByTestId('pageno').innerText(), 'Page 1 / 2')
@@ -107,6 +125,17 @@ assert.equal(pdf.subarray(0, 4).toString(), '%PDF')
 
 // Excel
 // Excel : conversion en pages, puis tableau modifiable.
+{
+  await page.getByRole('button', { name: '✎ Modifier le texte' }).click()
+  const box = page.getByRole('dialog', { name: 'Modifier le texte' })
+  await box.locator('textarea').first().fill('TITRE CORRIGE')
+  await box.getByRole('button', { name: 'Appliquer (1)' }).click()
+  await page.getByText('« Cours (modifié) » créé', { exact: false }).waitFor({ timeout: 60000 })
+  await page.getByRole('button', { name: 'Enregistrer un fichier' }).click()
+  await page.locator('input[name=format][value="original"]').check()
+  const [got] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Enregistrer', exact: true }).click()])
+  if (process.env.SHOTS) await got.saveAs(`${process.env.SHOTS}/modifie.pptx`)
+}
 await load('Charges.xlsx', excel)
 await page.getByRole('button', { name: /Convertir en PDF/ }).click()
 await page.getByText('Charges.xlsx importé', { exact: false }).waitFor()
@@ -149,6 +178,23 @@ assert.match(csv, /Poutre A;5;12\.5;62\.5;12\.5/)
 // Ancien format et fichier abîmé : message clair, pas de cahier vide.
 await load('vieux.xls', Buffer.from('x')); await page.getByText('Ancien format .xls', { exact: false }).waitFor()
 // Tous les fichiers sont acceptés : un texte se lit, un format inconnu est rangé et récupérable.
+{
+  const png = Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 200; const x = c.getContext('2d'); x.fillStyle = '#9cf'; x.fillRect(0, 0, 400, 200); x.fillStyle = '#000'; x.font = '30px sans-serif'; x.fillText('ancien', 40, 100); return c.toDataURL().split(',')[1] }), 'base64')
+  await load('photo.png', png)
+  await page.getByText('photo.png importé', { exact: false }).waitFor()
+  await page.getByRole('button', { name: '✎ Retoucher l’image' }).click()
+  await page.getByRole('button', { name: '↻ Tourner de 90°' }).click()
+  await page.getByRole('button', { name: 'Appliquer' }).click()
+  await page.getByText('Image retouchée', { exact: false }).waitFor()
+  await page.getByRole('button', { name: '✎ Corriger un passage' }).click()
+  const sheet = await page.getByTestId('canvas').boundingBox()
+  await page.mouse.move(sheet.x + sheet.width / 2 - 60, sheet.y + sheet.height / 2 - 20); await page.mouse.down()
+  await page.mouse.move(sheet.x + sheet.width / 2 + 60, sheet.y + sheet.height / 2 + 20, { steps: 8 }); await page.mouse.up()
+  await page.getByLabel('Nouveau texte').fill('nouveau')
+  await page.getByRole('button', { name: 'Remplacer' }).click()
+  await page.getByText('Passage corrigé', { exact: false }).waitFor()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/corrige.png` })
+}
 await load('consignes.txt', Buffer.from('Rendre le devoir lundi.\n'.repeat(80))); await page.getByText('consignes.txt importé : 2 page(s)', { exact: false }).waitFor()
 await load('plan.dwg', Buffer.from('AC1032 plan')); await page.getByText('plan.dwg rangé', { exact: false }).waitFor()
 {

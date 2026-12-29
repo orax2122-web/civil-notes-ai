@@ -590,7 +590,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const text = t.text.trimEnd()
     if (old?.type === 'text' && old.text === text) return
     if (!text && !old) return
-    const next: Element = { id: t.id ?? uid(), type: 'text', x: t.x, y: t.y, size: t.size, color: t.color, text }
+    const next: Element = { id: t.id ?? uid(), type: 'text', x: t.x, y: t.y, size: t.size, color: t.color, text, ...(old?.type === 'text' && old.cover ? { cover: old.cover } : {}) }
     commit(!text ? els.filter((e) => e !== old) : old ? els.map((e) => (e === old ? next : e)) : [...els, next])
   }
 

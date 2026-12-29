@@ -23,7 +23,7 @@ async function read(file: File): Promise<Item> {
       return { ...item, note: (e as Error).name === 'PasswordException' ? 'Protégé par un mot de passe' : 'Illisible' }
     }
   }
-  if (file.type.startsWith('image/')) return { ...item, kind: 'image', cover: URL.createObjectURL(file) }
+  if (file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(file.name)) return { ...item, kind: 'image', cover: URL.createObjectURL(file) }
   const ext = extension(file.name)
   const note = ['docx', 'xlsx', 'pptx', 'csv'].includes(ext) ? 'Aperçu après l’importation' : isText(file) ? 'Texte' : ['doc', 'xls', 'ppt'].includes(ext) ? 'Ancien format : gardé tel quel' : 'Gardé tel quel'
   return { ...item, note }
