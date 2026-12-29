@@ -57,7 +57,7 @@ await touch('touchStart', 300, 300); await touch('touchMove', 300, 340); await t
 assert.equal((await elements()).length, 1, 'le doigt n’écrit pas')
 
 await stroke([[150, 250], [450, 250]], 'pen', 800)
-assert.equal((await elements()).at(-1).kind, 'line', 'forme reconnue')
+assert.equal((await elements()).at(-1).pts.length, 2, 'droite redressée')
 await click('Annuler'); assert.equal((await elements()).length, 1, 'annuler')
 await click('Rétablir'); assert.equal((await elements()).length, 2, 'rétablir')
 
@@ -68,9 +68,9 @@ assert.equal((await elements()).length, 2, 'gomme')
 
 await click('Sélection'); await stroke([[100, 200], [500, 200], [500, 300], [100, 300], [100, 200]])
 await page.getByText('1 objet(s)').waitFor()
-const before = (await elements()).find((e) => e.kind === 'line').pts[0][1]
+const before = (await elements()).find((e) => e.pts?.length === 2 && e.type === 'stroke').pts[0][1]
 await stroke([[300, 250], [300, 350]])
-assert.ok((await elements()).find((e) => e.kind === 'line').pts[0][1] > before + 30, 'déplacement')
+assert.ok((await elements()).find((e) => e.pts?.length === 2 && e.type === 'stroke').pts[0][1] > before + 30, 'déplacement')
 
 await click('Texte'); await page.mouse.click(box.x + 200, box.y + 450)
 await page.getByLabel('Texte de la note').fill('Moment fléchissant')

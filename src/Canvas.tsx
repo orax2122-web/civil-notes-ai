@@ -252,9 +252,22 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (!a || a.k !== 'draw' || a.el.type !== 'stroke' || !P.current.settings.autoShape || a.edge !== undefined) return
     clearTimeout(a.hold)
     a.hold = window.setTimeout(() => {
-      if (action.current?.a !== a || a.el.type !== 'stroke' || a.el.tool === 'highlighter') return
-      const r = recognize(a.el.pts)
-      if (r) { a.snapped = { stroke: a.el, at: a.rest ?? [a.el.pts[0][0], a.el.pts[0][1]] }; a.el = { id: a.el.id, type: 'shape', kind: r.kind, pts: r.pts, color: a.el.color, size: a.el.size }; drawTop() }
+      if (action.current?.a !== a || a.el.type !== 'stroke') return
+      const stroke = a.el, pts = stroke.pts, from = pts[0], to = pts[pts.length - 1]
+      const r = recognize(pts)
+      // Le surligneur ne devient qu'une droite, même tracée un peu de travers ; les stylos gardent aussi les autres formes.
+      const chord = Math.hypot(to[0] - from[0], to[1] - from[1])
+      const length = pts.reduce((n, p, i) => (i ? n + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), 0)
+      const straight = stroke.tool === 'highlighter' ? chord > 20 / view.current.s && chord > 0.85 * length : r?.kind === 'line'
+      if (!straight && (!r || stroke.tool === 'highlighter')) return
+      a.snapped = { stroke, at: a.rest ?? [from[0], from[1]] }
+      if (straight) {
+        // La droite reste un trait du même outil : transparence du surligneur, grain du crayon.
+        const pressure = pts.reduce((n, p) => n + p[2], 0) / pts.length
+        const [start, end] = r?.kind === 'line' ? r.pts : [from, to]
+        a.el = { ...stroke, pts: [[start[0], start[1], pressure], [end[0], end[1], pressure]] }
+      } else a.el = { id: stroke.id, type: 'shape', kind: r!.kind, pts: r!.pts, color: stroke.color, size: stroke.size }
+      drawTop()
     }, 550)
   }
 

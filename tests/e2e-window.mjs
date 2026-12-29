@@ -156,6 +156,25 @@ await incoming.getByRole('button', { name: 'Importer (1)' }).click()
 await page.getByText('Page 1 / 2').waitFor()
 assert.equal(await page.evaluate(() => new Promise((res) => { indexedDB.open('civil-notes-ai').onsuccess = (e) => { e.target.result.transaction('notebooks').objectStore('notebooks').getAll().onsuccess = (x) => res(x.target.result.find((n) => n.name === 'Devoir').folderId) } })), 'prog-2-2-01-3')
 
+// Pause en fin de trait : la droite devient rectiligne avec chaque outil.
+await click('Accueil')
+const lastElement = () => page.evaluate(() => new Promise((res) => { indexedDB.open('civil-notes-ai').onsuccess = (e) => { const t = e.target.result.transaction(['notebooks', 'pages']); t.objectStore('notebooks').getAll().onsuccess = (n) => { const id = n.target.result.find((x) => x.name === 'Devoir').pageIds[0]; t.objectStore('pages').get(id).onsuccess = (p) => res(p.target.result.elements.at(-1)) } } }))
+const cdp2 = await page.context().newCDPSession(page)
+let y = 120
+for (const [name, tool] of [['Stylo', 'ball'], ['Stylo plume', 'fountain'], ['Crayon', 'pencil'], ['Surligneur', 'highlighter']]) {
+  await page.getByRole('button', { name: new RegExp(`^${name}`) }).first().click()
+  const box = await page.getByTestId('canvas').boundingBox()
+  const pen = (type, x, dy, buttons) => cdp2.send('Input.dispatchMouseEvent', { type, x: box.x + x, y: box.y + y + dy, button: 'left', buttons, pointerType: 'pen', force: 0.6 })
+  await pen('mousePressed', 200, 0, 1)
+  for (let i = 1; i <= 30; i++) await pen('mouseMoved', 200 + i * 10, Math.sin(i / 3) * 6, 1)
+  await page.waitForTimeout(900)
+  await pen('mouseReleased', 500, Math.sin(10) * 6, 0)
+  await page.waitForTimeout(500)
+  const e = await lastElement()
+  assert.deepEqual([e.type, e.tool, e.pts.length], ['stroke', tool, 2], `${name} rectiligne`)
+  y += 70
+}
+
 assert.deepEqual(errors, [])
 console.log('E2E fenêtre unique et dessin : OK')
 await browser.close(); server.close()
