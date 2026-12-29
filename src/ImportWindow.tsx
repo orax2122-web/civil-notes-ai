@@ -53,7 +53,11 @@ function Viewer({ item, onClose }: { item: Item; onClose(): void }) {
   )
 }
 
-interface Props { files: File[]; folders: Folder[]; folder: string | null; onCancel(): void; onImport(files: File[], folderId: string | null): void }
+interface Props {
+  files: File[]; folders: Folder[]; folder: string | null; onCancel(): void
+  /** `combine` : le nom du document unique à créer, ou rien pour importer chaque fichier à part. */
+  onImport(files: File[], folderId: string | null, combine?: string): void
+}
 
 export function ImportWindow({ files, folders, folder, onCancel, onImport }: Props) {
   const [items, setItems] = useState<Item[]>([])
@@ -61,6 +65,8 @@ export function ImportWindow({ files, folders, folder, onCancel, onImport }: Pro
   const [target, setTarget] = useState(folder)
   const [picking, setPicking] = useState(false)
   const [viewing, setViewing] = useState<Item | null>(null)
+  const [combine, setCombine] = useState(false)
+  const [name, setName] = useState('Document combiné')
 
   useEffect(() => {
     let gone = false
@@ -78,19 +84,44 @@ export function ImportWindow({ files, folders, folder, onCancel, onImport }: Pro
   const kept = items.filter((i) => !removed.has(i.file))
   const ready = items.length === files.length
   const trail = folderTrail(folders, target)
+  // Seuls les PDF et les images lisibles peuvent devenir un seul document.
+  const joinable = kept.filter((i) => i.kind !== 'other' && i.cover)
+  const together = combine && joinable.length > 1
+  const shift = (key: string, by: number) => setItems((old) => {
+    const shown = old.filter((i) => !removed.has(i.file)), at = shown.findIndex((i) => i.key === key), other = shown[at + by]
+    const next = old.slice(), a = next.indexOf(shown[at]), b = next.indexOf(other)
+    ;[next[a], next[b]] = [next[b], next[a]]
+    return next
+  })
   return (
     <div className="overlay">
       <div className="dialog merge" role="dialog" aria-modal="true" aria-label="Importer des documents">
         <h2>Importer des documents</h2>
+        {joinable.length > 1 && (
+          <div className="combine" role="group" aria-label="Façon d’importer">
+            <button aria-pressed={!combine} onClick={() => setCombine(false)}><b>Importer séparément</b><small>Un cahier par fichier</small></button>
+            <button aria-pressed={combine} onClick={() => setCombine(true)}><b>📚 Combiner les fichiers</b><small>Un seul document, dans l’ordre affiché</small></button>
+          </div>
+        )}
+        {together && <>
+          <label className="combined-name">Nom du document<input aria-label="Nom du document combiné" value={name} onChange={(e) => setName(e.target.value)} /></label>
+          {joinable.length < kept.length && <p>Les autres fichiers (Word, Excel, PowerPoint) seront importés à part.</p>}
+        </>}
         <ol className="merge-grid">
-          {kept.map((i) => (
+          {kept.map((i, at) => (
             <li key={i.key}>
               <button className="merge-cover" aria-label={`Voir ${i.file.name}`} disabled={!i.cover} onClick={() => setViewing(i)}>
                 {i.cover ? <img src={i.cover} alt="" /> : <span aria-hidden="true">{ICONS[extension(i.file.name)] ?? '📄'}</span>}
               </button>
               <b>{i.file.name}</b>
               <small>{[i.pages ? `${i.pages} page${i.pages > 1 ? 's' : ''}` : '', size(i.file.size), i.note].filter(Boolean).join(' · ')}</small>
-              <div><button aria-label={`Retirer ${i.file.name}`} onClick={() => setRemoved(new Set([...removed, i.file]))}>✕ Retirer</button></div>
+              <div>
+                {together && <>
+                  <button aria-label={`Avancer ${i.file.name}`} disabled={!at} onClick={() => shift(i.key, -1)}>←</button>
+                  <button aria-label={`Reculer ${i.file.name}`} disabled={at === kept.length - 1} onClick={() => shift(i.key, 1)}>→</button>
+                </>}
+                <button aria-label={`Retirer ${i.file.name}`} onClick={() => setRemoved(new Set([...removed, i.file]))}>✕ Retirer</button>
+              </div>
             </li>
           ))}
         </ol>
@@ -101,7 +132,7 @@ export function ImportWindow({ files, folders, folder, onCancel, onImport }: Pro
         </div>
         <div className="actions">
           <button onClick={onCancel}>Annuler</button>
-          <button className="primary" disabled={!ready || !kept.length} onClick={() => onImport(kept.map((i) => i.file), target)}>Importer ({kept.length})</button>
+          <button className="primary" disabled={!ready || !kept.length} onClick={() => onImport(kept.map((i) => i.file), target, together ? name.trim() || 'Document combiné' : undefined)}>{together ? `Combiner et ouvrir (${joinable.length})` : `Importer (${kept.length})`}</button>
         </div>
         {viewing && <Viewer item={viewing} onClose={() => setViewing(null)} />}
       </div>

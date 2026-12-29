@@ -136,7 +136,7 @@ assert.equal(merged.getPageCount(), 6)
 await click('Mes notes')
 const tile = (name) => page.getByTestId('folders').getByRole('button', { name: new RegExp(`^(📁)?\\s*${name}`) })
 await tile('2e année').click(); await tile('Hiver').click(); await tile('GCIV2210').click()
-assert.equal(await page.getByTestId('folders').locator('.folder-tile').count(), 3)
+assert.equal(await page.getByTestId('folders').locator('.folder-tile:not(.folder-new)').count(), 3)
 await page.getByRole('button', { name: 'Fenêtre précédente' }).click(); await tile('GCIV2210').waitFor()
 await page.getByRole('button', { name: 'Dossier parent' }).click(); await tile('Automne').waitFor()
 await page.getByRole('button', { name: 'Fermer la fenêtre' }).click(); await tile('1re année').waitFor()
@@ -174,6 +174,31 @@ for (const [name, tool] of [['Stylo', 'ball'], ['Stylo plume', 'fountain'], ['Cr
   assert.deepEqual([e.type, e.tool, e.pts.length], ['stroke', tool, 2], `${name} rectiligne`)
   y += 70
 }
+
+// Boutons de la fenêtre, et création d'un dossier directement dans un dossier.
+await click('Mes notes')
+if (!(await tile('1re année').count())) await page.getByRole('button', { name: 'Fermer la fenêtre' }).click()
+await tile('1re année').click()
+await page.getByRole('button', { name: 'Agrandir la fenêtre' }).click()
+assert.ok((await page.locator('.explorer').boundingBox()).y < 5, 'fenêtre agrandie')
+await page.locator('.folder-new').click()
+await page.getByRole('dialog').getByRole('textbox').fill('Stage'); await click('OK')
+await tile('Stage').waitFor()
+await page.getByRole('button', { name: 'Restaurer la fenêtre' }).click()
+await page.getByRole('button', { name: 'Réduire la fenêtre' }).click()
+assert.equal(await page.locator('.explorer').count(), 0)
+await page.getByRole('button', { name: /Rouvrir la fenêtre/ }).click(); await tile('Stage').waitFor()
+await page.getByRole('button', { name: 'Agrandir en plein écran' }).waitFor()
+
+// Plusieurs fichiers choisis : on peut les combiner avant d'ouvrir.
+const png = Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 20; c.height = 30; c.getContext('2d').fillRect(2, 2, 10, 10); return c.toDataURL('image/png').split(',')[1] }), 'base64')
+await page.getByTestId('office-input').setInputFiles([await makePdf('Un', 2, 500), { name: 'schema.png', mimeType: 'image/png', buffer: png }, await makePdf('Deux', 1, 600)])
+const several = page.getByRole('dialog', { name: 'Importer des documents' })
+await several.getByRole('button', { name: /Combiner les fichiers/ }).click()
+await several.getByRole('button', { name: 'Avancer Deux.pdf' }).click()
+await several.getByLabel('Nom du document combiné').fill('Tout ensemble')
+await several.getByRole('button', { name: 'Combiner et ouvrir (3)' }).click()
+await page.getByText('Page 1 / 4').waitFor()
 
 assert.deepEqual(errors, [])
 console.log('E2E fenêtre unique et dessin : OK')

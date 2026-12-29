@@ -102,6 +102,9 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   const [picked, setView] = useState<View>('all')
   // Comme dans l'Explorateur : « ← » revient à la fenêtre précédente.
   const [past, setPast] = useState<View[]>([])
+  // Fenêtre du dossier : agrandie, ou réduite en une pastille au bas de l'écran.
+  const [big, setBig] = useState(false)
+  const [docked, setDocked] = useState<View | null>(null)
   const side = useSidePanel()
   // Un dossier supprimé ramène à toutes les notes.
   const view = ['all', 'fav', 'trash'].includes(picked) || library.folders.some((f) => f.id === picked) ? picked : 'all'
@@ -121,13 +124,16 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   const back = () => { setPast(past.slice(0, -1)); show(past[past.length - 1] ?? 'all', false) }
   const path: Folder[] = []
   for (let f = folder; f; f = library.folders.find((x) => x.id === f!.parentId)) path.unshift(f)
-  const tiles = (list: Folder[]) => (
+  const dockedFolder = library.folders.find((f) => f.id === docked)
+  const leave = () => { setPast([]); setBig(false); show('all', false) }
+  const tiles = (list: Folder[], parentId: string | null) => (
     <div className="folder-grid" data-testid="folders">
       {list.map((f) => (
         <button key={f.id} className="folder-tile" onClick={() => show(f.id)}>
           <span aria-hidden="true">📁</span><b>{f.name}</b><small>{inFolder(f.id).length} note{inFolder(f.id).length > 1 ? 's' : ''}</small>
         </button>
       ))}
+      <button className="folder-tile folder-new" onClick={() => onNewFolder(parentId)}><span aria-hidden="true">＋</span><b>Nouveau dossier</b></button>
     </div>
   )
   const word = fold(query.trim())
@@ -243,7 +249,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
           <button className="primary" onClick={stopMoving}>Terminé</button>
         </div>
       )}
-      <div className={folder ? 'explorer' : undefined} key={folder?.id ?? 'liste'}>
+      <div className={folder ? (big ? 'explorer big' : 'explorer') : undefined} key={folder?.id ?? 'liste'}>
       {folder && (
         <nav className="explorer-bar" aria-label="Fenêtre du dossier">
           <button aria-label="Fenêtre précédente" onClick={back}>←</button>
@@ -252,18 +258,21 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
             <button onClick={() => show('all')}>Mes notes</button>
             {path.map((f) => <span key={f.id}>› <button aria-current={f.id === view ? 'location' : undefined} onClick={() => show(f.id)}>{f.name}</button></span>)}
           </div>
-          <button aria-label="Nouveau dossier ici" title="Nouveau dossier" onClick={() => onNewFolder(folder.id)}>＋📁</button>
-          <button aria-label="Fermer la fenêtre" onClick={() => { setPast([]); show('all', false) }}>✕</button>
+          <div className="window-buttons">
+            <button aria-label="Réduire la fenêtre" title="Réduire" onClick={() => { setDocked(folder.id); leave() }}>─</button>
+            <button aria-label={big ? 'Restaurer la fenêtre' : 'Agrandir la fenêtre'} title={big ? 'Restaurer' : 'Agrandir'} onClick={() => setBig(!big)}>{big ? '❐' : '□'}</button>
+            <button className="close" aria-label="Fermer la fenêtre" title="Fermer" onClick={leave}>✕</button>
+          </div>
         </nav>
       )}
       {folder && !moving && (
         <button className="primary import-here" onClick={() => onImport(folder.id)}>📥 Importer dans ce dossier</button>
       )}
-      {folder && !word && !moving && inside.length > 0 && tiles(inside)}
-      {!word && !moving && view === 'all' && library.folders.some((f) => !f.parentId) && (
+      {folder && !word && !moving && tiles(inside, folder.id)}
+      {!word && !moving && view === 'all' && (
         <>
           <h2>Mes dossiers</h2>
-          {tiles(library.folders.filter((f) => !f.parentId))}
+          {tiles(library.folders.filter((f) => !f.parentId), null)}
         </>
       )}
       {!word && !moving && view === 'all' && (
@@ -302,6 +311,9 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
         </div>
       )}
       </div>
+      {dockedFolder && view !== docked && (
+        <button className="dock" aria-label={`Rouvrir la fenêtre ${folderLabel(library.folders, dockedFolder)}`} onClick={() => { show(dockedFolder.id); setDocked(null) }}>📁 {folderLabel(library.folders, dockedFolder)}</button>
+      )}
       {view !== 'trash' && !moving && <button className="compose" aria-label="＋ Nouvelle note" title="Nouvelle note" onClick={() => onNew(['all', 'fav'].includes(view) ? null : view)}>✎</button>}
     </div>
   )

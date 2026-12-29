@@ -85,6 +85,8 @@ const pref = <T,>(key: string, fallback: T): T => {
 }
 const setPref = (key: string, v: unknown) => { try { localStorage.setItem('cn:' + key, JSON.stringify(v)) } catch { /* facultatif */ } }
 
+const isImage = (f: File) => f.type.startsWith('image/')
+
 export default function App() {
   const [full, setLib] = useState<Library | null>(null)
   const lib = useMemo(() => full && withoutTrash(full), [full])
@@ -104,6 +106,12 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [diag, setDiag] = useState(false)
   const [merging, setMerging] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
+  useEffect(() => {
+    const follow = () => setFullscreen(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', follow)
+    return () => document.removeEventListener('fullscreenchange', follow)
+  }, [])
   // Fichiers choisis, montrés avant d'être importés ; et le dossier d'où l'on a demandé l'importation.
   const [incoming, setIncoming] = useState<File[] | null>(null)
   const importFolder = useRef<string | null>(null)
@@ -663,10 +671,47 @@ export default function App() {
   const askSheetMode = (name: string) => new Promise<'pdf' | 'table' | null>((resolve) =>
     setDialog({ kind: 'sheetmode', name, choose: (mode) => { setDialog(null); resolve(mode) } }))
 
+  /** Pages d'un PDF ou d'une image, pour un cahier donné. */
+  async function filePages(f: File, id: string): Promise<Page[]> {
+    const data = await f.arrayBuffer()
+    if (isImage(f)) {
+      const bitmap = await createImageBitmap(f), width = 210, height = Math.round((210 * bitmap.height) / bitmap.width)
+      bitmap.close()
+      const asset = await addAsset(f.name, f.type, data)
+      return [{ ...newPage(id, { ...DEFAULT_PAPER, template: 'blank', width, height, margin: 0 }), bg: { asset: asset.id, source: asset.id, name: f.name, width, height, text: '' } }]
+    }
+    const info = await readPdf(data), asset = await addAsset(f.name, 'application/pdf', data)
+    return info.map((x, i) => ({ ...newPage(id, { ...DEFAULT_PAPER, template: 'blank', width: x.width, height: x.height, margin: 0 }), pdf: { asset: asset.id, index: i, text: x.text } }))
+  }
+
+  /** Plusieurs PDF ou images en un seul cahier ; les autres fichiers sont importés à part. */
+  async function importCombined(files: File[], folderId: string | null, name: string) {
+    const together = files.filter((f) => isImage(f) || /\.pdf$/i.test(f.name)), apart = files.filter((f) => !together.includes(f))
+    if (apart.length) await importOffice(apart, folderId)
+    setNotice('Combinaison des fichiers…')
+    const id = uid(), pages: Page[] = [], failed: string[] = []
+    for (const f of together) {
+      try { pages.push(...(await filePages(f, id))) } catch (e) { console.error(e); failed.push(f.name) }
+    }
+    if (!pages.length) return setNotice('Aucun fichier n’a pu être combiné.')
+    mutate((l) => ({ ...l, pages: [...l.pages, ...pages], notebooks: [...l.notebooks, { id, name, folderId, favorite: false, pageIds: pages.map((p) => p.id), updatedAt: Date.now() }] }))
+    open(pages[0].id)
+    setNotice(`« ${name} » : ${pages.length} pages.${failed.length ? ` Non ajouté : ${failed.join(', ')}.` : ' Les originaux sont intacts.'}`)
+  }
+
   async function importOffice(files: File[], folderId: string | null = null) {
     for (const f of files) {
       const ext = f.name.split('.').pop()!.toLowerCase(), name = f.name.replace(/\.\w+$/, '')
       if (ext === 'pdf') { await importPdfs([f], folderId); continue }
+      if (isImage(f)) {
+        try {
+          const id = uid(), pages = await filePages(f, id)
+          mutate((l) => ({ ...l, pages: [...l.pages, ...pages], notebooks: [...l.notebooks, { id, name, folderId, favorite: false, pageIds: pages.map((p) => p.id), updatedAt: Date.now() }] }))
+          open(pages[0].id)
+          setNotice(`${f.name} importé.`)
+        } catch { setNotice(`Image illisible : ${f.name}`) }
+        continue
+      }
       if (['doc', 'xls', 'ppt'].includes(ext)) { setNotice(`Ancien format .${ext} : ouvrez-le dans Office et enregistrez-le en .${ext}x, puis réimportez.`); continue }
       if (!['docx', 'pptx', 'xlsx', 'csv'].includes(ext)) { setNotice(`Format non pris en charge : ${f.name}`); continue }
       const isSheet = ext === 'xlsx' || ext === 'csv'
@@ -749,12 +794,16 @@ export default function App() {
         <button aria-label="Chercher un mot-clé" title="Rechercher (Ctrl+F)" aria-pressed={searching} onClick={() => { setSearching(home || !searching); setHome(false) }}>🔍</button>
         <button aria-label="Marque-page" title="Marque-page" aria-pressed={!!page.bookmark} onClick={() => setDialog({ kind: 'bookmarks' })}>🔖</button>
         <button aria-label="Favori page" aria-pressed={page.favorite} onClick={() => patchPage(page.id, { favorite: !page.favorite })}>{page.favorite ? '★' : '☆'}</button>
+        {document.fullscreenEnabled && (
+          <button aria-label={fullscreen ? 'Quitter le plein écran' : 'Agrandir en plein écran'} title={fullscreen ? 'Quitter le plein écran' : 'Plein écran'} aria-pressed={fullscreen}
+            onClick={() => (fullscreen ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => setNotice('Le plein écran est refusé ici.'))}>{fullscreen ? '❐' : '⛶'}</button>
+        )}
       </header>
 
       <input ref={wallpaperInput} data-testid="wallpaper-input" type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) chooseHomeWallpaper(f); e.target.value = '' }} />
       <input ref={photoInput} data-testid="photo-input" type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = '' }} />
       <input ref={imageInput} data-testid="image-input" type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = '' }} />
-      <input ref={officeInput} data-testid="office-input" type="file" accept=".docx,.xlsx,.pptx,.csv,.doc,.xls,.ppt,.pdf" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) setIncoming(f) }} />
+      <input ref={officeInput} data-testid="office-input" type="file" accept=".docx,.xlsx,.pptx,.csv,.doc,.xls,.ppt,.pdf,.jpg,.jpeg,.png,.webp" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) setIncoming(f) }} />
       <input ref={file} type="file" accept=".json,.txt,application/json,text/plain" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importBackup(f); e.target.value = '' }} />
 
       {remind && status !== 'error' && needsBackup(lib, backedUp) && (
@@ -1059,7 +1108,7 @@ export default function App() {
 
       {incoming && (
         <ImportWindow files={incoming} folders={lib.folders} folder={importFolder.current} onCancel={() => setIncoming(null)}
-          onImport={(files, folderId) => { setIncoming(null); setHome(false); importOffice(files, folderId) }} />
+          onImport={(files, folderId, combine) => { setIncoming(null); setHome(false); if (combine) importCombined(files, folderId, combine); else importOffice(files, folderId) }} />
       )}
       {merging && (
         <MergeDialog onCancel={() => setMerging(false)} onAssemble={assemble}
