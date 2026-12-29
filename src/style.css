@@ -1,4 +1,4 @@
-:root { --bg:#eef2f6; --panel:#fff; --ink:#10243a; --muted:#5d7590; --line:#cfdae6; --accent:#1763a6; --on:#dcebf8; --bar:#0b2a4a; --bar-ink:#fff; --hot:#c9500a; }
+:root { --bg:#eef2f6; --panel:#fff; --ink:#10243a; --muted:#5d7590; --line:#cfdae6; --accent:#1763a6; --on:#dcebf8; --bar:#0b2a4a; --bar-ink:#fff; --hot:#0d7d70; }
 :root[data-theme=dark] { --bg:#0f1318; --panel:#1a2029; --ink:#e5e9f0; --muted:#94a3b8; --line:#2c3542; --accent:#7fb0ee; --on:#24405f; color-scheme:dark; }
 :root[data-theme=dark][data-palette=black] { --bg:#000000; --panel:#0d0d0f; --ink:#f1f5f9; --muted:#9ca3af; --line:#26262b; --accent:#60a5fa; --on:#1c3252; }
 :root[data-theme=dark][data-palette=night] { --bg:#090f24; --panel:#101a3a; --ink:#e6ecff; --muted:#9aa8d6; --line:#24335f; --accent:#8ab4ff; --on:#253a73; }
@@ -408,14 +408,14 @@ footer[hidden] { display:none; }
 .home-title[hidden] { display:none; }
 
 /* —— Habillage « plan technique » —— */
-:root[data-theme=dark] { --bar:var(--panel); --bar-ink:var(--ink); --hot:#ff9a4d; }
+:root[data-theme=dark] { --bar:var(--panel); --bar-ink:var(--ink); --hot:#4fd1c1; }
 h1,h2,.brand,.note-card b,.folder-tile b,footer .cell,.title-block { font-family:'Barlow Semi Condensed',Barlow,system-ui,sans-serif; }
 .icon { display:inline-block; flex:none; vertical-align:middle; }
 .app > header, .ribbon-tabs { background-color:var(--bar); color:var(--bar-ink); background-image:linear-gradient(#ffffff12 1px,transparent 1px),linear-gradient(90deg,#ffffff12 1px,transparent 1px); background-size:16px 16px; border:0; }
 .app > header > button { background:transparent; border-color:transparent; color:inherit; display:grid; place-items:center; }
 .app > header > button[aria-pressed=true] { background:#ffffff26; border-color:#ffffff66; }
 .brand { display:flex; align-items:center; gap:6px; color:var(--bar-ink); font-size:19px; text-transform:uppercase; }
-.brand .icon { color:#f26b1d; }
+.brand .icon { color:#2ec4b6; }
 .app > header .title { background:#ffffff14; border-color:#ffffff30; color:inherit; }
 .app > header .title::placeholder { color:inherit; opacity:.75; }
 .app > header .status { color:inherit; opacity:.8; }

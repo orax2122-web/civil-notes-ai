@@ -131,3 +131,103 @@ export function drawInstrument(c: CanvasRenderingContext2D, tool: Instrument) {
   c.fillText(`${tool.kind === 'ruler' ? deg % 180 : deg}°`, tool.kind === 'ruler' ? 0 : hx, tool.kind === 'ruler' ? 18 : hy + 30)
   c.restore()
 }
+
+// Deux instruments posés sur la feuille ne montent pas l'un sur l'autre : ils butent bord à bord.
+
+/** Contour dans la feuille (toujours convexe), et le nombre de ses côtés droits, placés en premier. */
+export function outline(tool: Instrument): { points: XY[]; straight: number[] } {
+  let local: XY[], straight: number[]
+  if (tool.kind === 'ruler') {
+    local = [[-300, -RULER_HALF], [300, -RULER_HALF], [300, RULER_HALF], [-300, RULER_HALF]]; straight = [0, 1, 2, 3]
+  } else if (tool.kind === 'square') {
+    local = [[0, 0], [0, -SQUARE], [SQUARE, 0]]; straight = [0, 1, 2]
+  } else {
+    // L'arc, puis la base qui referme le contour : seule la base est un côté droit.
+    local = Array.from({ length: 25 }, (_, i): XY => { const a = Math.PI + (i * Math.PI) / 24; return [RADIUS * Math.cos(a), RADIUS * Math.sin(a)] })
+    straight = [24]
+  }
+  return { points: local.map(([u, v]) => rulerWorld(tool.pose, u, v)), straight }
+}
+
+/** Le plus petit déplacement qui sort `a` de `b`, ou `null` s'ils ne se chevauchent pas. */
+export function overlap(a: Instrument, b: Instrument): XY | null {
+  const A = outline(a).points, B = outline(b).points
+  let best = Infinity, move: XY = [0, 0]
+  for (const poly of [A, B]) {
+    for (let i = 0; i < poly.length; i++) {
+      const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % poly.length], length = Math.hypot(x2 - x1, y2 - y1)
+      if (length < 1e-6) continue
+      const nx = (y2 - y1) / length, ny = (x1 - x2) / length
+      const on = (p: XY) => p[0] * nx + p[1] * ny
+      const pa = A.map(on), pb = B.map(on)
+      const forward = Math.max(...pb) - Math.min(...pa), back = Math.max(...pa) - Math.min(...pb)
+      if (forward <= 0.01 || back <= 0.01) return null
+      const depth = Math.min(forward, back)
+      if (depth < best) { best = depth; const k = forward < back ? forward : -back; move = [nx * k, ny * k] }
+    }
+  }
+  return move
+}
+
+/** Un bord droit presque contre un autre : l'instrument s'aligne dessus et vient le toucher. */
+function magnet(tool: Instrument, others: Instrument[]) {
+  const sides = (t: Instrument) => {
+    const { points, straight } = outline(t)
+    const cx = points.reduce((s, p) => s + p[0], 0) / points.length, cy = points.reduce((s, p) => s + p[1], 0) / points.length
+    return straight.map((i) => {
+      const p = points[i], q = points[(i + 1) % points.length], length = Math.hypot(q[0] - p[0], q[1] - p[1])
+      let n: XY = [(q[1] - p[1]) / length, (p[0] - q[0]) / length]
+      if ((p[0] - cx) * n[0] + (p[1] - cy) * n[1] < 0) n = [-n[0], -n[1]]
+      return { p, q, n }
+    })
+  }
+  for (const other of others) {
+    for (const mine of sides(tool)) {
+      for (const its of sides(other)) {
+        // Écart d'angle entre les deux bords, qui doivent se faire face.
+        const off = Math.atan2(mine.n[1] * its.n[0] - mine.n[0] * its.n[1], -(mine.n[0] * its.n[0] + mine.n[1] * its.n[1]))
+        if (Math.abs(off) > 0.07) continue
+        const mid: XY = [(mine.p[0] + mine.q[0]) / 2, (mine.p[1] + mine.q[1]) / 2]
+        const gap = (mid[0] - its.p[0]) * its.n[0] + (mid[1] - its.p[1]) * its.n[1]
+        if (gap < -4 || gap > 14) continue
+        const along: XY = [-its.n[1], its.n[0]], at = (p: XY) => p[0] * along[0] + p[1] * along[1]
+        if (Math.max(at(mine.p), at(mine.q)) < Math.min(at(its.p), at(its.q)) || Math.min(at(mine.p), at(mine.q)) > Math.max(at(its.p), at(its.q))) continue
+        // Tourne autour du milieu du bord, puis rattrape l'écart.
+        const c = Math.cos(off), s = Math.sin(off), dx = tool.pose.x - mid[0], dy = tool.pose.y - mid[1]
+        tool.pose.x = mid[0] + dx * c - dy * s - gap * its.n[0]
+        tool.pose.y = mid[1] + dx * s + dy * c - gap * its.n[1]
+        tool.pose.angle += off
+        return
+      }
+    }
+  }
+}
+
+/** Pose l'instrument à l'endroit voulu, sans chevauchement. Sans place libre, il reste où il était. */
+export function settle(tool: Instrument, others: Instrument[], wanted: Ruler, snap: boolean) {
+  const before = { ...tool.pose }
+  Object.assign(tool.pose, wanted)
+  if (snap) magnet(tool, others)
+  for (let pass = 0; pass < 8; pass++) {
+    let touching = false
+    for (const other of others) {
+      const out = overlap(tool, other)
+      if (out) { touching = true; tool.pose.x += out[0]; tool.pose.y += out[1] }
+    }
+    if (!touching) return
+  }
+  Object.assign(tool.pose, before)
+}
+
+/** À l'apparition d'un instrument : le descendre (ou le monter) jusqu'à une place libre. */
+export function clear(tool: Instrument, others: Instrument[]) {
+  const y = tool.pose.y
+  for (let step = 0; step <= 1600; step += 10) {
+    for (const dy of step ? [step, -step] : [0]) {
+      tool.pose.y = y + dy
+      if (!others.some((o) => overlap(tool, o))) return dy !== 0
+    }
+  }
+  tool.pose.y = y
+  return false
+}

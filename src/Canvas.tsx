@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { MM, uid, type Element, type Page, type PenTool, type Pt } from './model'
 import { bounds, dist, hits, lassoSelect, recognize, transform, cutStroke, type Ruler, type XY } from './geometry'
 import { changedArea, elementBox, overlaps, type Box } from './paint'
-import { drawInstrument, grab, protractor, ruler, snapper, square, turn, SQUARE, type Instrument, type Kind } from './instruments'
+import { clear, drawInstrument, grab, settle, protractor, ruler, snapper, square, turn, SQUARE, type Instrument, type Kind } from './instruments'
 import { drawElement, drawElements, drawPaper } from './render'
 import { imageFor, onAssetReady, pdfBackground } from './assets'
 
@@ -19,7 +19,7 @@ type Action =
   | { k: 'capture'; from: XY; to: XY }
   | { k: 'move' | 'scale'; from: XY; base: Element[]; box: { x: number; y: number; w: number; h: number } }
   | { k: 'pan'; last: XY; from: XY }
-  | { k: 'ruler'; tool: Instrument; last: XY; rotate: boolean }
+  | { k: 'ruler'; tool: Instrument; last: XY; rotate: boolean; want: Instrument['pose'] }
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref) {
   const wrap = useRef<HTMLDivElement>(null)
@@ -42,6 +42,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const instruments = (): Instrument[] => {
     const st = P.current.settings, p = poses.current
     return [...(st.ruler ? [ruler(p.ruler)] : []), ...(st.square ? [square(p.square)] : []), ...(st.protractor ? [protractor(p.protractor)] : [])]
+  }
+  /** Instruments déjà en place, dans l'ordre d'arrivée : un nouveau venu ne les déplace pas. */
+  const placed = useRef<Kind[]>([])
+  function makeRoom() {
+    const shown = instruments()
+    const order = [...placed.current.flatMap((k) => shown.find((t) => t.kind === k) ?? []), ...shown.filter((t) => !placed.current.includes(t.kind))]
+    let moved = false
+    order.forEach((tool, i) => { if (clear(tool, order.slice(0, i))) moved = true })
+    placed.current = order.map((t) => t.kind)
+    return moved
   }
   const [editing, setEditing] = useState<{ id: string | null; x: number; y: number; text: string; left: number; top: number; size: number; color: string } | null>(null)
   const editingRef = useRef(editing); editingRef.current = editing
@@ -92,6 +102,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   function drawBase() {
     if (!base.current) return
     drawMarks()
+    if (action.current?.a.k !== 'ruler' && makeRoom()) painted.current = null
     const cv = base.current, c = cv.getContext('2d')!, d = window.devicePixelRatio || 1, v = view.current
     const { page } = P.current, a = action.current?.a
     const bg = page.bg ? imageFor(page.bg.asset) : null
@@ -375,7 +386,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
     for (const tool of instruments().reverse()) {
       const held = grab(tool, w)
-      if (held) return start({ k: 'ruler', tool, last: w, rotate: held.rotate })
+      if (held) return start({ k: 'ruler', tool, last: w, rotate: held.rotate, want: { ...tool.pose } })
     }
     const barrel = barrelDown(ev) || (ev.pointerType === 'pen' && Date.now() - hover.current < 150)
     const tool: Tool = barrel ? 'eraser' : st.tool
@@ -463,9 +474,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (a.k === 'pan') {
         view.current.x += s[0] - a.last[0]; view.current.y += s[1] - a.last[1]; a.last = s
       } else if (a.k === 'ruler') {
-        const pose = a.tool.pose
-        if (a.rotate) turn(a.tool, w)
-        else { pose.x += w[0] - a.last[0]; pose.y += w[1] - a.last[1]; a.last = w }
+        // La position voulue suit le stylet ; la position réelle s'arrête contre les autres instruments.
+        if (a.rotate) turn({ ...a.tool, pose: a.want }, w)
+        else { a.want.x += w[0] - a.last[0]; a.want.y += w[1] - a.last[1]; a.last = w }
+        settle(a.tool, instruments().filter((t) => t.kind !== a.tool.kind), a.want, !a.rotate)
       } else if (a.k === 'draw') {
         if (a.snapped) {
           // Le stylet repart après la pause : l'utilisateur écrivait encore, on reprend son trait.

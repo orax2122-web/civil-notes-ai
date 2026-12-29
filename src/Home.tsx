@@ -8,7 +8,7 @@ import { FolderPicker } from './FolderPicker'
 import { Grip, useSidePanel } from './Grip'
 import { Icon } from './Icon'
 
-const TINTS = ['#1763a6', '#d9580c', '#0f8a6c', '#7a5cc4', '#9a7408']
+const TINTS = ['#1763a6', '#0d7d70', '#b8336a', '#7a5cc4', '#4d7c0f']
 
 // Les vignettes sont préparées une par une et gardées tant que la page ne change pas.
 const thumbs = new Map<string, string>()
