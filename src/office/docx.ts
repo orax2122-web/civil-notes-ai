@@ -1,5 +1,7 @@
 import { renderAsync } from 'docx-preview'
 import { toCanvas } from 'html-to-image'
+import { loadOfficeFonts, officeFontCss } from './fonts'
+import { materializeLists } from './lists'
 
 export interface RenderedPage { jpeg: ArrayBuffer; width: number; height: number; text: string; notes?: string }
 
@@ -52,11 +54,14 @@ export async function renderDocx(data: ArrayBuffer, progress: (s: string) => voi
   host.style.cssText = 'position:fixed;left:-20000px;top:0;background:#fff;color:#000;line-height:normal'
   document.body.append(host)
   try {
+    await loadOfficeFonts()
     try {
       await renderAsync(data, host, undefined, { inWrapper: true, breakPages: true, useBase64URL: true, experimental: true })
     } catch {
       throw new Error('Ce fichier n’est pas un document Word .docx lisible.')
     }
+    materializeLists(host)
+    await document.fonts.ready
     const sections = Array.from(host.querySelectorAll<HTMLElement>('section.docx'))
     for (const s of sections) Object.assign(s.style, { boxShadow: 'none', margin: '0' })
     const pages = sections.flatMap(paginate)
@@ -64,7 +69,7 @@ export async function renderDocx(data: ArrayBuffer, progress: (s: string) => voi
     for (const [i, page] of pages.entries()) {
       progress(`Mise en page : ${i + 1} / ${pages.length}`)
       const w = page.offsetWidth, h = page.offsetHeight
-      const cv = await toCanvas(page, { pixelRatio: Math.min(2, 2400 / Math.max(w, h)), backgroundColor: '#ffffff', skipFonts: true })
+      const cv = await toCanvas(page, { pixelRatio: Math.min(2, 2400 / Math.max(w, h)), backgroundColor: '#ffffff', fontEmbedCSS: officeFontCss })
       out.push({ jpeg: await jpegOf(cv), width: w * PX, height: h * PX, text: page.innerText })
     }
     return out

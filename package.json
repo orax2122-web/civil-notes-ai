@@ -1,6 +1,6 @@
 {
   "name": "civil-notes-ai",
-  "version": "0.52.0",
+  "version": "0.53.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,8 +11,12 @@
     "test:e2e": "node tests/e2e.mjs && node tests/e2e-phase2.mjs && node tests/e2e-phase3.mjs && node tests/e2e-tools.mjs && node tests/e2e-sci.mjs && node tests/e2e-notes.mjs && node tests/e2e-window.mjs"
   },
   "dependencies": {
+    "@fontsource/arimo": "^6.0.1",
     "@fontsource/barlow": "^5.3.1",
     "@fontsource/barlow-semi-condensed": "^5.3.1",
+    "@fontsource/caladea": "^6.0.1",
+    "@fontsource/carlito": "^6.0.1",
+    "@fontsource/tinos": "^6.0.1",
     "docx-preview": "^0.4.1",
     "html-to-image": "^2.3.10",
     "jszip": "^3.10.2",

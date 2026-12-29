@@ -1,3 +1,4 @@
+import { loadOfficeFonts } from './fonts'
 import { Package, all, attr, kid, kids, rel } from './ooxml'
 import { drawChart, parseChart } from './chart'
 import { jpegOf, type RenderedPage } from './docx'
@@ -259,6 +260,7 @@ async function drawTree(x: Ctx, tree: Element | undefined, part: Part, placehold
 }
 
 export async function renderPptx(data: ArrayBuffer, progress: (s: string) => void): Promise<RenderedPage[]> {
+  await loadOfficeFonts()
   const pkg = await Package.open(data)
   const pres = await pkg.xml('ppt/presentation.xml')
   const size = all(pres, 'sldSz')[0]
