@@ -109,3 +109,16 @@ export async function preparePhoto(file: Blob): Promise<{ data: ArrayBuffer; w: 
   const blob = await new Promise<Blob>((ok, fail) => cv.toBlob((b) => (b ? ok(b) : fail(new Error('image'))), 'image/jpeg', 0.9))
   return { data: await blob.arrayBuffer(), w: cv.width, h: cv.height }
 }
+
+/** Aperçu d'un PDF pas encore importé : une page, en image. */
+export async function pdfPreview(data: ArrayBuffer, index: number, maxSide: number): Promise<string> {
+  const doc = await openPdf(data)
+  try {
+    const page = await doc.getPage(index + 1), base = page.getViewport({ scale: 1 })
+    const viewport = page.getViewport({ scale: maxSide / Math.max(base.width, base.height) })
+    const cv = document.createElement('canvas')
+    cv.width = Math.round(viewport.width); cv.height = Math.round(viewport.height)
+    await page.render({ canvasContext: cv.getContext('2d')!, viewport }).promise
+    return cv.toDataURL('image/jpeg', 0.85)
+  } finally { void doc.destroy() }
+}

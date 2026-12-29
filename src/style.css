@@ -339,9 +339,34 @@ footer[hidden] { display:none; }
 .elsewhere { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:24px; text-align:center; }
 /* Sur écran étroit le volet des cahiers flotte : la poignée suit son bord. */
 @media (max-width:900px) { .body > aside ~ .side-grip { position:absolute; left:var(--aside, 290px); top:0; bottom:0; z-index:5; } }
-.merge-list { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:6px; }
-.merge-list li { display:flex; align-items:center; gap:6px; }
-.merge-list li > span { flex:1; min-width:0; overflow-wrap:anywhere; display:flex; flex-direction:column; }
-.merge-list small { color:var(--muted); }
-.merge-list button { min-width:40px; min-height:40px; flex:none; }
 .merge select { width:100%; }
+/* Dossiers ouverts comme une fenêtre de l'Explorateur. */
+.explorer { border:1px solid var(--line); border-radius:12px; background:var(--panel); box-shadow:0 10px 30px #0003; padding:0 12px 12px; min-height:60vh; animation:window-open .16s ease-out; }
+@keyframes window-open { from { opacity:0; transform:scale(.96); } }
+.explorer-bar { display:flex; align-items:center; gap:6px; margin:0 -12px 8px; padding:6px 8px; border-bottom:1px solid var(--line); background:var(--bg); border-radius:12px 12px 0 0; }
+.explorer-bar > button { min-width:44px; min-height:40px; flex:none; }
+.crumbs { flex:1; min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:2px; padding:2px 8px; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+.crumbs button { border:0; background:none; min-height:36px; padding:0 6px; }
+.crumbs button[aria-current] { font-weight:700; }
+.folder-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:8px; margin:8px 0; }
+.folder-tile { display:flex; flex-direction:column; align-items:center; gap:2px; padding:10px 6px; border:1px solid transparent; background:none; text-align:center; overflow-wrap:anywhere; min-width:0; }
+.folder-tile:active { background:var(--on); border-color:var(--accent); }
+.folder-tile span { font-size:56px; line-height:1.1; }
+.folder-tile small { color:var(--muted); }
+/* Assemblage : les documents se voient en grand. */
+.dialog.merge { width:min(1100px, 96vw); height:92vh; }
+.merge-grid { flex:1; min-height:220px; overflow-y:auto; margin:0; padding:2px; list-style:none; display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:14px; align-content:start; }
+.merge-grid li { display:flex; flex-direction:column; align-items:center; gap:4px; min-width:0; text-align:center; overflow-wrap:anywhere; }
+.merge-grid li div { display:flex; gap:6px; }
+.merge-grid li div button { min-width:48px; min-height:40px; }
+.merge-grid small { color:var(--muted); }
+.merge-cover { width:100%; height:min(320px, 36vh); flex:none; display:flex; align-items:center; justify-content:center; padding:8px; background:var(--bg); overflow:hidden; font-size:48px; }
+.merge-cover img { max-width:100%; max-height:100%; object-fit:contain; box-shadow:0 2px 10px #0004; background:#fff; }
+.merge-add { flex-direction:column; gap:8px; font-size:16px; border-style:dashed; }
+.merge-add span { font-size:56px; }
+.merge-viewer { position:fixed; inset:2vh 2vw; z-index:30; display:flex; flex-direction:column; background:var(--panel); border-radius:14px; box-shadow:0 10px 50px #0008; }
+.merge-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); }
+.merge-bar b { flex:1; min-width:120px; overflow-wrap:anywhere; }
+.merge-bar button { min-width:44px; min-height:40px; }
+.merge-page { flex:1; min-height:0; overflow:auto; display:flex; justify-content:center; align-items:flex-start; padding:10px; background:var(--bg); }
+.merge-page img { max-width:100%; box-shadow:0 2px 12px #0005; }

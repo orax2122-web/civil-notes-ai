@@ -98,15 +98,36 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   const screen = useRef<HTMLDivElement>(null)
   const choose = (s: Sort) => { setSort(s); try { localStorage.setItem('cn:sort', s) } catch { /* facultatif */ } }
   const [picked, setView] = useState<View>('all')
+  // Comme dans l'Explorateur : « ← » revient à la fenêtre précédente.
+  const [past, setPast] = useState<View[]>([])
   const side = useSidePanel()
   // Un dossier supprimé ramène à toutes les notes.
   const view = ['all', 'fav', 'trash'].includes(picked) || library.folders.some((f) => f.id === picked) ? picked : 'all'
   const all = notes(library)
   const trashed = notes(trash).filter((n) => n.notebook.deletedAt)
   const inFolder = (id: string) => { const ids = folderTree(library.folders, id); return all.filter((n) => n.notebook.folderId && ids.has(n.notebook.folderId)) }
-  const shown = view === 'all' ? all : view === 'fav' ? all.filter((n) => n.notebook.favorite) : view === 'trash' ? trashed : inFolder(view)
+  const folder = library.folders.find((f) => f.id === view)
+  const inside = folder ? library.folders.filter((f) => f.parentId === folder.id) : []
+  // Un dossier ouvert montre ses propres notes ; la recherche descend dans ses sous-dossiers.
+  const shown = view === 'all' ? all : view === 'fav' ? all.filter((n) => n.notebook.favorite) : view === 'trash' ? trashed : query.trim() ? inFolder(view) : all.filter((n) => n.notebook.folderId === view)
   const title = view === 'all' ? 'Toutes mes notes' : view === 'fav' ? 'Favoris' : view === 'trash' ? 'Corbeille' : folderLabel(library.folders, library.folders.find((f) => f.id === view)!)
-  function show(v: View) { setView(v); setMoving(false); setQuery(''); if (innerWidth <= 900) side.setOpen(false) }
+  function show(v: View, remember = true) {
+    if (remember && v !== view) setPast([...past, view])
+    setView(v); setMoving(false); setQuery(''); if (innerWidth <= 900) side.setOpen(false)
+    screen.current?.scrollTo({ top: 0 })
+  }
+  const back = () => { setPast(past.slice(0, -1)); show(past[past.length - 1] ?? 'all', false) }
+  const path: Folder[] = []
+  for (let f = folder; f; f = library.folders.find((x) => x.id === f!.parentId)) path.unshift(f)
+  const tiles = (list: Folder[]) => (
+    <div className="folder-grid" data-testid="folders">
+      {list.map((f) => (
+        <button key={f.id} className="folder-tile" onClick={() => show(f.id)}>
+          <span aria-hidden="true">📁</span><b>{f.name}</b><small>{inFolder(f.id).length} note{inFolder(f.id).length > 1 ? 's' : ''}</small>
+        </button>
+      ))}
+    </div>
+  )
   const word = fold(query.trim())
   const found = new Set(search(library, query).map((r) => r.notebook.id))
   const arrange = (list: typeof all) => {
@@ -221,6 +242,26 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
           <button className="primary" onClick={stopMoving}>Terminé</button>
         </div>
       )}
+      <div className={folder ? 'explorer' : undefined} key={folder?.id ?? 'liste'}>
+      {folder && (
+        <nav className="explorer-bar" aria-label="Fenêtre du dossier">
+          <button aria-label="Fenêtre précédente" onClick={back}>←</button>
+          <button aria-label="Dossier parent" onClick={() => show(folder.parentId ?? 'all')}>↑</button>
+          <div className="crumbs">
+            <button onClick={() => show('all')}>Mes notes</button>
+            {path.map((f) => <span key={f.id}>› <button aria-current={f.id === view ? 'location' : undefined} onClick={() => show(f.id)}>{f.name}</button></span>)}
+          </div>
+          <button aria-label="Nouveau dossier ici" title="Nouveau dossier" onClick={() => onNewFolder(folder.id)}>＋📁</button>
+          <button aria-label="Fermer la fenêtre" onClick={() => { setPast([]); show('all', false) }}>✕</button>
+        </nav>
+      )}
+      {folder && !word && !moving && inside.length > 0 && tiles(inside)}
+      {!word && !moving && view === 'all' && library.folders.some((f) => !f.parentId) && (
+        <>
+          <h2>Mes dossiers</h2>
+          {tiles(library.folders.filter((f) => !f.parentId))}
+        </>
+      )}
       {!word && !moving && view === 'all' && (
         <>
           <h2>Récentes</h2>
@@ -240,6 +281,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
       </div>
       <div className="grid" data-testid="all-notes">{listed.map(view === 'trash' ? binned : moving ? movable : card)}</div>
       {!shown.length && <p className="empty">{view === 'trash' ? 'La corbeille est vide.' : view === 'fav' ? 'Touchez ☆ sur une carte pour la retrouver ici.' : 'Aucune note dans ce dossier.'}</p>}
+      </div>
       {chosen && (
         <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) setMenu(null) }}>
           <div className="dialog card-menu" role="dialog" aria-modal="true" aria-label={`Options de ${chosen.name}`}>

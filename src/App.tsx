@@ -1054,7 +1054,7 @@ export default function App() {
 
       {merging && (
         <MergeDialog onCancel={() => setMerging(false)} onAssemble={assemble}
-          notebooks={lib.notebooks.filter((n) => !lib.pages.some((p) => p.notebookId === n.id && p.sheet)).map((n) => ({ id: n.id, name: n.name, count: n.pageIds.length }))} />
+          notebooks={lib.notebooks.filter((n) => !lib.pages.some((p) => p.notebookId === n.id && p.sheet)).map((n) => ({ id: n.id, name: n.name, pages: n.pageIds.flatMap((id) => lib.pages.find((p) => p.id === id) ?? []) }))} />
       )}
       {dialog && (
         <div className="overlay" onClick={(e) => e.target === e.currentTarget && (dialog.kind === 'sheetmode' ? dialog.choose(null) : setDialog(null))}>
