@@ -1,7 +1,7 @@
 # Civil Notes AI
 
 Cahier numérique pour tablette, pensé pour les études en génie civil (cible : Samsung Galaxy Tab S9 FE avec S Pen).
-**Version 0.50.0.** « Enregistrer sous » propose PDF, Word, PowerPoint, Excel, CSV (tableurs), PNG et le fichier Civil Notes ; dans Word, PowerPoint et Excel, les pages sont des images. Un trait ou un cercle tracé avec un instrument peut ensuite être déplacé. L'application n'intègre aucune IA.
+**Version 0.51.0.** Tous les fichiers s’importent : PDF, Office récent, images et textes s’affichent ; les autres sont gardés tels quels, à ouvrir ailleurs. « Enregistrer sous » propose PDF, Word, PowerPoint, Excel, CSV (tableurs), PNG et le fichier Civil Notes ; dans Word, PowerPoint et Excel, les pages sont des images. Un trait ou un cercle tracé avec un instrument peut ensuite être déplacé. L'application n'intègre aucune IA.
 
 Application en ligne : https://orax2122-web.github.io/civil-notes-ai/
 

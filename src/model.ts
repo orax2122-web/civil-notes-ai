@@ -71,6 +71,8 @@ export interface Page {
   bg?: { asset: string; source: string; name: string; width: number; height: number; text: string; notes?: string }
   /** Page affichant un classeur Excel ou CSV. */
   sheet?: SheetData
+  /** Fichier d'origine gardé avec la page (texte, son, format non affichable…). */
+  file?: { asset: string; name: string; size: number }
 }
 export interface Recording { id: string; asset: string; name: string; seconds: number; at: number }
 export interface SheetData {
@@ -117,6 +119,7 @@ export function assetIds(pages: Page[]): string[] {
     ...(p.pdf ? [p.pdf.asset] : []),
     ...(p.bg ? [p.bg.asset, p.bg.source] : []),
     ...(p.sheet ? [p.sheet.source] : []),
+    ...(p.file ? [p.file.asset] : []),
     ...(p.audio ?? []).map((r) => r.asset),
     ...p.elements.flatMap((e) => (e.type === 'image' ? [e.asset] : [])),
   ]))]

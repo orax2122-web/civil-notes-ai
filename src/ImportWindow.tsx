@@ -3,6 +3,7 @@
  * La première fenêtre, celle qui parcourt la tablette, appartient à Android et ne peut pas être changée.
  */
 import { useEffect, useState } from 'react'
+import { fileSize, isText } from './anyfile'
 import { pdfPreview, readPdf } from './assets'
 import { FolderPicker, folderTrail } from './FolderPicker'
 import { uid, type Folder } from './model'
@@ -11,7 +12,6 @@ interface Item { key: string; file: File; kind: 'pdf' | 'image' | 'other'; cover
 
 const ICONS: Record<string, string> = { docx: '📘', xlsx: '📗', csv: '📗', pptx: '📙' }
 const extension = (name: string) => name.split('.').pop()!.toLowerCase()
-const size = (bytes: number) => (bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} Mo` : `${Math.max(1, Math.round(bytes / 1e3))} ko`)
 
 async function read(file: File): Promise<Item> {
   const item: Item = { key: uid(), file, kind: 'other', cover: '', pages: 0, note: '' }
@@ -24,7 +24,9 @@ async function read(file: File): Promise<Item> {
     }
   }
   if (file.type.startsWith('image/')) return { ...item, kind: 'image', cover: URL.createObjectURL(file) }
-  return { ...item, note: ['doc', 'xls', 'ppt'].includes(extension(file.name)) ? 'Ancien format : à enregistrer en format récent' : 'Aperçu après l’importation' }
+  const ext = extension(file.name)
+  const note = ['docx', 'xlsx', 'pptx', 'csv'].includes(ext) ? 'Aperçu après l’importation' : isText(file) ? 'Texte' : ['doc', 'xls', 'ppt'].includes(ext) ? 'Ancien format : gardé tel quel' : 'Gardé tel quel'
+  return { ...item, note }
 }
 
 function Viewer({ item, onClose }: { item: Item; onClose(): void }) {
@@ -105,7 +107,7 @@ export function ImportWindow({ files, folders, folder, onCancel, onImport }: Pro
         )}
         {together && <>
           <label className="combined-name">Nom du document<input aria-label="Nom du document combiné" value={name} onChange={(e) => setName(e.target.value)} /></label>
-          {joinable.length < kept.length && <p>Les autres fichiers (Word, Excel, PowerPoint) seront importés à part.</p>}
+          {joinable.length < kept.length && <p>Les autres fichiers seront importés à part.</p>}
         </>}
         <ol className="merge-grid">
           {kept.map((i, at) => (
@@ -114,7 +116,7 @@ export function ImportWindow({ files, folders, folder, onCancel, onImport }: Pro
                 {i.cover ? <img src={i.cover} alt="" /> : <span aria-hidden="true">{ICONS[extension(i.file.name)] ?? '📄'}</span>}
               </button>
               <b>{i.file.name}</b>
-              <small>{[i.pages ? `${i.pages} page${i.pages > 1 ? 's' : ''}` : '', size(i.file.size), i.note].filter(Boolean).join(' · ')}</small>
+              <small>{[i.pages ? `${i.pages} page${i.pages > 1 ? 's' : ''}` : '', fileSize(i.file.size), i.note].filter(Boolean).join(' · ')}</small>
               <div>
                 {together && <>
                   <button aria-label={`Avancer ${i.file.name}`} disabled={!at} onClick={() => shift(i.key, -1)}>←</button>

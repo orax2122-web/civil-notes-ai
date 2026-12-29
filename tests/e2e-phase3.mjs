@@ -148,6 +148,15 @@ assert.match(csv, /Poutre A;5;12\.5;62\.5;12\.5/)
 
 // Ancien format et fichier abîmé : message clair, pas de cahier vide.
 await load('vieux.xls', Buffer.from('x')); await page.getByText('Ancien format .xls', { exact: false }).waitFor()
+// Tous les fichiers sont acceptés : un texte se lit, un format inconnu est rangé et récupérable.
+await load('consignes.txt', Buffer.from('Rendre le devoir lundi.\n'.repeat(80))); await page.getByText('consignes.txt importé : 2 page(s)', { exact: false }).waitFor()
+await load('plan.dwg', Buffer.from('AC1032 plan')); await page.getByText('plan.dwg rangé', { exact: false }).waitFor()
+{
+  const card = page.getByRole('group', { name: 'Fichier plan.dwg' })
+  const [got] = await Promise.all([page.waitForEvent('download'), card.getByRole('button', { name: 'Télécharger' }).click()])
+  assert.equal(got.suggestedFilename(), 'plan.dwg')
+  assert.equal((await import('node:fs')).readFileSync(await got.path(), 'utf8'), 'AC1032 plan', 'fichier rendu intact')
+}
 await load('casse.docx', Buffer.from('pas un zip')); await page.getByText('Importation impossible', { exact: false }).waitFor()
 await load('releve.csv', Buffer.from('Point;Altitude\nA;12,5\n')); await page.getByRole('button', { name: /Garder le tableau/ }).click(); await page.locator('td[data-ref="B2"]').waitFor()
 

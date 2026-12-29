@@ -22,6 +22,8 @@ import { RecordingItem, clock, useRecorder } from './Audio'
 import { SciModule } from './sci/SciModule'
 import { Icon, type IconName } from './Icon'
 import { SaveAs } from './SaveAs'
+import { FileCard } from './FileCard'
+import { fileSize, isText, textPages } from './anyfile'
 import { jpegOf, renderDocx } from './office/docx'
 import { toDocx, toPptx, toXlsx, type PageImage } from './office/write'
 import { applyEdits, readCsv, readXlsx, toCsv, writeXlsx } from './office/xlsx'
@@ -711,6 +713,29 @@ export default function App() {
     return info.map((x, i) => ({ ...newPage(id, { ...DEFAULT_PAPER, template: 'blank', width: x.width, height: x.height, margin: 0 }), pdf: { asset: asset.id, index: i, text: x.text } }))
   }
 
+  /** Tout autre fichier : un texte devient des pages lisibles, le reste est gardé tel quel. Rien n'est refusé. */
+  async function importAny(f: File, folderId: string | null, why = '') {
+    if (f.size > 300e6) return setNotice(`${f.name} dépasse 300 Mo : trop gros pour l’application.`)
+    setNotice(`Importation de ${f.name}…`)
+    try {
+      const data = await f.arrayBuffer()
+      // Une copie de secours Civil Notes se restaure au lieu de s'afficher comme du texte.
+      if (/\.json$/i.test(f.name) && /"pages"\s*:/.test(decodeText(data.slice(0, 2_000_000))) && /"notebooks"\s*:/.test(decodeText(data.slice(0, 2_000_000)))) return importBackup(f)
+      const asset = await addAsset(f.name, f.type || 'application/octet-stream', data)
+      const file = { asset: asset.id, name: f.name, size: f.size }
+      const texts = isText(f) ? textPages(decodeText(data)) : null
+      const shown = texts ?? [`${f.name}\n${fileSize(f.size)}`]
+      addNotebookWith(f.name.replace(/\.\w+$/, '') || f.name, (id) => shown.map((text, i): Page => ({
+        ...newPage(id, { ...DEFAULT_PAPER, template: 'blank' }), title: i ? '' : f.name, ...(i ? {} : { file }),
+        elements: text ? [{ id: uid(), type: 'text', x: 56, y: 56, size: texts ? 13 : 20, color: '#111827', text }] : [],
+      })), folderId)
+      setNotice(why || (texts ? `${f.name} importé : ${shown.length} page(s). L’original est conservé.` : `${f.name} rangé. L’application ne l’affiche pas : ouvrez-le avec une autre application.`))
+    } catch (e) {
+      console.error(e)
+      setNotice(`Impossible d’importer ${f.name} : la place disponible est peut-être insuffisante.`)
+    }
+  }
+
   /** Plusieurs PDF ou images en un seul cahier ; les autres fichiers sont importés à part. */
   async function importCombined(files: File[], folderId: string | null, name: string) {
     const together = files.filter((f) => isImage(f) || /\.pdf$/i.test(f.name)), apart = files.filter((f) => !together.includes(f))
@@ -736,11 +761,11 @@ export default function App() {
           mutate((l) => ({ ...l, pages: [...l.pages, ...pages], notebooks: [...l.notebooks, { id, name, folderId, favorite: false, pageIds: pages.map((p) => p.id), updatedAt: Date.now() }] }))
           open(pages[0].id)
           setNotice(`${f.name} importé.`)
-        } catch { setNotice(`Image illisible : ${f.name}`) }
+        } catch { await importAny(f, folderId, `${f.name} : image que la tablette n’affiche pas, rangée telle quelle.`) }
         continue
       }
-      if (['doc', 'xls', 'ppt'].includes(ext)) { setNotice(`Ancien format .${ext} : ouvrez-le dans Office et enregistrez-le en .${ext}x, puis réimportez.`); continue }
-      if (!['docx', 'pptx', 'xlsx', 'csv'].includes(ext)) { setNotice(`Format non pris en charge : ${f.name}`); continue }
+      if (['doc', 'xls', 'ppt'].includes(ext)) { await importAny(f, folderId, `Ancien format .${ext} : rangé tel quel. Pour l’afficher ici, enregistrez-le en .${ext}x dans Office.`); continue }
+      if (!['docx', 'pptx', 'xlsx', 'csv'].includes(ext)) { await importAny(f, folderId); continue }
       const isSheet = ext === 'xlsx' || ext === 'csv'
       const mode = isSheet ? await askSheetMode(f.name) : null
       if (isSheet && !mode) continue
@@ -830,7 +855,7 @@ export default function App() {
       <input ref={wallpaperInput} data-testid="wallpaper-input" type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) chooseHomeWallpaper(f); e.target.value = '' }} />
       <input ref={photoInput} data-testid="photo-input" type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = '' }} />
       <input ref={imageInput} data-testid="image-input" type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertImage(f); e.target.value = '' }} />
-      <input ref={officeInput} data-testid="office-input" type="file" accept=".docx,.xlsx,.pptx,.csv,.doc,.xls,.ppt,.pdf,.jpg,.jpeg,.png,.webp" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) setIncoming(f) }} />
+      <input ref={officeInput} data-testid="office-input" type="file" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) setIncoming(f) }} />
       <input ref={file} type="file" accept=".json,.txt,application/json,text/plain" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importBackup(f); e.target.value = '' }} />
 
       {remind && !home && status !== 'error' && needsBackup(lib, backedUp) && (
@@ -1000,12 +1025,12 @@ export default function App() {
               <div className="menu" role="menu" onClick={(e) => { if (innerWidth <= 900 && (e.target as HTMLElement).closest('[role=menuitem]')) setSide(false) }}>
                 <h2>Créer et ouvrir</h2>
                 <button role="menuitem" onClick={() => addNotebook(null)}>📓 Nouveau cahier</button>
-                <button role="menuitem" onClick={() => pickFiles()}>📥 Importer un fichier…<small>PDF, Word, Excel, PowerPoint, images — à combiner si vous en choisissez plusieurs</small></button>
+                <button role="menuitem" onClick={() => pickFiles()}>📥 Importer un fichier…<small>Tous les fichiers — PDF et images à combiner si vous en choisissez plusieurs</small></button>
                 <button role="menuitem" onClick={() => setMerging(true)}>📚 Combiner des cahiers…<small>Réunir des documents déjà dans l’application</small></button>
                 <h2>Enregistrer</h2>
                 <p className="saved-info">✓ <b>Vos notes s’enregistrent toutes seules</b> dans l’application, sur cette tablette. Vous n’avez rien à faire.</p>
                 <button role="menuitem" onClick={() => setDialog({ kind: 'saveas' })}>📄 Enregistrer sous…<small>Créer un PDF, une image ou une copie</small></button>
-                {(page.pdf || page.bg || page.sheet) && <h2>Ce document</h2>}
+                {(page.pdf || page.bg || page.sheet || page.file) && <h2>Ce document</h2>}
                 {page.pdf && <button role="menuitem" onClick={() => setDialog({ kind: 'pdftext', text: page.pdf!.text })}>Texte de cette page PDF…</button>}
                 {page.bg && <button role="menuitem" onClick={() => setDialog({ kind: 'pdftext', text: page.bg!.text })}>Texte de cette page…</button>}
                 {page.bg?.notes && <button role="menuitem" onClick={() => setDialog({ kind: 'pdftext', title: 'Notes du présentateur', text: page.bg!.notes! })}>Notes du présentateur…</button>}
@@ -1098,6 +1123,7 @@ export default function App() {
               onOpen={(id) => open(id)} onClose={() => setSearching(false)} />
           )}
           {diag && <Diagnostic onClose={() => setDiag(false)} />}
+          {page.file && !home && <FileCard key={page.id} file={page.file} onNotice={setNotice} />}
           {!selected && traced && page.elements.some((e) => e.id === traced) && (
             <div className="float">
               <button onClick={() => {
