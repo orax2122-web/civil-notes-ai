@@ -49,6 +49,7 @@ await stroke([[200, 100], [300, 140], [380, 110]])
 assert.equal((await elements()).length, 1, 'trait au stylet')
 await reach(page, 'Dessin au doigt')
 assert.equal(await page.getByRole('button', { name: 'Dessin au doigt' }).getAttribute('aria-pressed'), 'false', 'stylet détecté')
+await page.getByRole('button', { name: 'Accueil', exact: true }).click()
 
 // Doigt : déplace la page sans écrire
 const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: box.x + x, y: box.y + y }] })
@@ -186,6 +187,7 @@ await click('Règle'); await click('Stylo')
   assert.ok(note, 'post-it créé')
   await click('Écrire au clavier')
   await page.getByLabel('Texte du post-it').fill('Revoir le moment fléchissant'); await click('OK')
+  await click('Accueil'); await click('Stylo') // la hauteur du ruban dépend de l'onglet
   const board = await page.getByTestId('canvas').boundingBox()
   Object.assign(box, board)
   const k = Math.min((board.width - 24) / (210 * 96 / 25.4), 2)

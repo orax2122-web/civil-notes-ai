@@ -146,6 +146,9 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
     return out
   }
   const listed = arrange(word && view !== 'trash' ? shown.filter((n) => found.has(n.notebook.id)) : shown)
+  // Le travail récent d'abord, au-dessus des dossiers ; chaque note n'apparaît qu'une fois.
+  const split = view === 'all' && sort === 'date' && !word && !moving
+  const recent = split ? listed.slice(0, 4) : [], others = split ? listed.slice(4) : listed
 
   /** Range la partie affichée sans déranger la place des autres cahiers. */
   function reorder(ids: string[]) {
@@ -269,20 +272,21 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
         <button className="primary import-here" onClick={() => onImport(folder.id)}>📥 Importer dans ce dossier</button>
       )}
       {folder && !word && !moving && tiles(inside, folder.id)}
+      <div data-testid="all-notes">
+      {recent.length > 0 && (
+        <>
+          <h2>Récentes</h2>
+          <div className="grid" data-testid="recent">{recent.map(card)}</div>
+        </>
+      )}
       {!word && !moving && view === 'all' && (
         <>
           <h2>Mes dossiers</h2>
           {tiles(library.folders.filter((f) => !f.parentId), null)}
         </>
       )}
-      {!word && !moving && view === 'all' && (
-        <>
-          <h2>Récentes</h2>
-          <div className="recent" data-testid="recent">{all.slice(0, 4).map(card)}</div>
-        </>
-      )}
-      <div className="home-title">
-        <h2>{word && view !== 'trash' ? `${listed.length} résultat(s)` : `${title} (${shown.length})`}</h2>
+      <div className="home-title" hidden={split && !others.length && listed.length < 2}>
+        <h2>{word && view !== 'trash' ? `${listed.length} résultat(s)` : !split ? `${title} (${shown.length})` : others.length ? `Autres notes (${others.length})` : ''}</h2>
         {view === 'trash' ? (
           trashed.length > 0 && <button onClick={() => onPurge(trashed.map((n) => n.notebook.id))}>Vider la corbeille</button>
         ) : (
@@ -292,7 +296,8 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
           </div>
         )}
       </div>
-      <div className="grid" data-testid="all-notes">{listed.map(view === 'trash' ? binned : moving ? movable : card)}</div>
+      <div className="grid">{others.map(view === 'trash' ? binned : moving ? movable : card)}</div>
+      </div>
       {!shown.length && <p className="empty">{view === 'trash' ? 'La corbeille est vide.' : view === 'fav' ? 'Touchez ☆ sur une carte pour la retrouver ici.' : 'Aucune note dans ce dossier.'}</p>}
       </div>
       {chosen && (

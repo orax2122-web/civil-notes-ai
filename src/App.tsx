@@ -124,6 +124,8 @@ export default function App() {
   const [sizing, setSizing] = useState<{ tool: Tool; left: number; top: number } | null>(null)
   const press = useRef<{ timer?: number; long?: boolean }>({})
   const [ribbon, setRibbon] = useState<'home' | 'insert' | 'tools' | 'view' | 'options'>('home')
+  // Sur « Mes notes », les outils restent repliés tant qu'on ne touche pas un onglet.
+  const [band, setBand] = useState(false)
   const [tab, setTab] = useState<'file' | 'books'>('books')
   const [editImage, setEditImage] = useState<ImageElement | null>(null)
   const photoInput = useRef<HTMLInputElement>(null)
@@ -479,6 +481,7 @@ export default function App() {
       const asset = await addAsset(f.name || 'fond.jpg', 'image/jpeg', photo.data)
       setHomeWallpaper({ asset: asset.id, opacity: homeWallpaper?.opacity ?? 0.7 })
       setHome(true)
+      setRibbon('options'); setBand(true) // pour régler l'intensité tout de suite
     } catch {
       setNotice('Cette image ne peut pas être lue.')
     }
@@ -638,20 +641,11 @@ export default function App() {
     }
   }
 
-  /** Un seul cahier à partir de fichiers PDF et de cahiers : les pages sont copiées, rien n'est modifié. */
+  /** Un seul cahier à partir de plusieurs : les pages sont copiées, rien n'est modifié. */
   async function assemble(name: string, parts: MergePart[]) {
     const id = uid(), pages: Page[] = []
     for (const part of parts) {
-      if (part.kind === 'file') {
-        const asset = await addAsset(`${part.name}.pdf`, 'application/pdf', part.data)
-        pages.push(...part.info.map((x, i) => ({ ...newPage(id, { ...DEFAULT_PAPER, template: 'blank', width: x.width, height: x.height, margin: 0 }), pdf: { asset: asset.id, index: i, text: x.text } })))
-      } else {
-        const source = libRef.current.notebooks.find((n) => n.id === part.id)!
-        for (const pageId of source.pageIds) {
-          const old = libRef.current.pages.find((p) => p.id === pageId)!
-          pages.push({ ...old, id: uid(), notebookId: id, updatedAt: Date.now(), elements: old.elements.map((e) => ({ ...e, id: uid() })) })
-        }
-      }
+      for (const old of part.pages) pages.push({ ...old, id: uid(), notebookId: id, updatedAt: Date.now(), elements: old.elements.map((e) => ({ ...e, id: uid() })) })
     }
     mutate((l) => ({ ...l, pages: [...l.pages, ...pages], notebooks: [...l.notebooks, { id, name, folderId: null, favorite: false, pageIds: pages.map((p) => p.id), updatedAt: Date.now() }] }))
     setMerging(false)
@@ -786,7 +780,7 @@ export default function App() {
     <div className="app">
       <header>
         <button aria-label="Menu" title="Cahiers" aria-expanded={!home && side && tab === 'books'} onClick={() => { if (home) { setHome(false); setTab('books'); setSide(true) } else togglePanel('books') }}>☰</button>
-        <button aria-label="Mes notes" title="Mes notes" onClick={() => { setSci(false); setHome(true) }}>📚</button>
+        <button aria-label="Mes notes" title="Mes notes" onClick={() => { setSci(false); setBand(false); setHome(true) }}>📚</button>
         <strong className="brand">Civil Notes AI</strong>
         <input className="title" aria-label="Titre de la page" placeholder={`${notebook.name} · page ${index + 1}`} value={page.title} onChange={(e) => patchPage(page.id, { title: e.target.value })} />
         <span className={'status ' + status} role="status">{status === 'ok' ? '✓ Enregistré' : status === 'saving' ? 'Enregistrement…' : '⚠ Non enregistré'}</span>
@@ -818,7 +812,7 @@ export default function App() {
       <div className="ribbon-tabs">
         <button className="file-tab" aria-pressed={side && tab === 'file'} onClick={() => togglePanel('file')}>Fichier</button>
         {([['home', 'Accueil'], ['insert', 'Insertion'], ['tools', 'Outils'], ['view', 'Affichage'], ['options', 'Options']] as const).map(([id, label]) => (
-          <button key={id} aria-pressed={ribbon === id} onClick={() => setRibbon(id)}>{label}</button>
+          <button key={id} aria-pressed={ribbon === id && (!home || band)} onClick={() => { setBand(!(home && band && ribbon === id)); setRibbon(id) }}>{label}</button>
         ))}
         {(recorder.state || (!home && !page.sheet)) && (
           <span className="undo-redo">
@@ -828,7 +822,7 @@ export default function App() {
           </span>
         )}
       </div>
-      <nav className="ribbon" aria-label="Ruban" onClick={(e) => { const b = (e.target as HTMLElement).closest('button'); if (b && !b.closest('[data-stay]')) setHome(false) }}>
+      <nav className="ribbon" aria-label="Ruban" hidden={home && !band} onClick={(e) => { const b = (e.target as HTMLElement).closest('button'); if (b && !b.closest('[data-stay]')) setHome(false) }}>
         {ribbon === 'home' && (page.sheet ? <p>Feuille de calcul : modifiez les cellules dans le tableau ci-dessous.</p> : (
           <>
             {group('Stylets', toolButtons('ball', 'fountain', 'pencil', 'highlighter', 'eraser'))}
@@ -949,7 +943,7 @@ export default function App() {
         {home && (
           <Home library={lib} onDelete={deleteNotebook} trash={{ ...full!, notebooks: full!.notebooks.filter((n) => n.deletedAt) }}
             onRestore={(n) => patchNotebook(n.id, { deletedAt: undefined })} onPurge={purge}
-            onSettings={() => setRibbon('options')}
+            onSettings={() => { setRibbon('options'); setBand(true) }}
             onNewFolder={addFolder} onDeleteFolder={deleteFolder}
             onRenameFolder={(f) => ask('Renommer le dossier', f.name, (name) => patchFolder(f.id, { name }))}
             onRename={(n) => ask('Renommer le cahier', n.name, (name) => patchNotebook(n.id, { name }))}
@@ -967,8 +961,8 @@ export default function App() {
               <div className="menu" role="menu" onClick={(e) => { if (innerWidth <= 900 && (e.target as HTMLElement).closest('[role=menuitem]')) setSide(false) }}>
                 <h2>Créer et ouvrir</h2>
                 <button role="menuitem" onClick={() => addNotebook(null)}>📓 Nouveau cahier</button>
-                <button role="menuitem" onClick={() => pickFiles()}>📥 Importer un fichier…<small>PDF, Word, Excel, PowerPoint, CSV</small></button>
-                <button role="menuitem" onClick={() => setMerging(true)}>📚 Assembler des PDF…<small>Réunir plusieurs documents en un seul</small></button>
+                <button role="menuitem" onClick={() => pickFiles()}>📥 Importer un fichier…<small>PDF, Word, Excel, PowerPoint, images — à combiner si vous en choisissez plusieurs</small></button>
+                <button role="menuitem" onClick={() => setMerging(true)}>📚 Combiner des cahiers…<small>Réunir des documents déjà dans l’application</small></button>
                 <h2>Enregistrer</h2>
                 <p className="saved-info">✓ <b>Vos notes s’enregistrent toutes seules</b> dans l’application, sur cette tablette. Vous n’avez rien à faire.</p>
                 <button role="menuitem" onClick={() => setDialog({ kind: 'saveas' })}>📄 Enregistrer sous…<small>Créer un PDF, une image ou une copie</small></button>
