@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+const { PDFDocument } = createRequire(import.meta.url)('pdf-lib')
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH ?? 'playwright')
 const html = readFileSync(new URL('../dist/index.html', import.meta.url))
 const server = createServer((_, r) => r.setHeader('content-type', 'text/html; charset=utf-8').end(html)).listen(0)
@@ -12,7 +13,7 @@ const errors = []
 const open = async () => {
   const page = await context.newPage()
   page.on('pageerror', (e) => errors.push(e.message))
-  await page.addInitScript(() => localStorage.setItem('cn:home', 'false'))
+  await page.addInitScript(() => { localStorage.setItem('cn:home', 'false'); delete window.showSaveFilePicker })
   await page.goto(`http://localhost:${server.address().port}/`)
   await page.getByText('✓ Enregistré').waitFor()
   const cdp = await context.newCDPSession(page)
@@ -101,6 +102,28 @@ for (const size of [{ width: 1250, height: 730 }, { width: 780, height: 1200 }])
   await pull(70); assert.ok((await aside.boundingBox()).width > before + 40, 'volet élargi')
   await pull(-600); assert.equal(await aside.count(), 0, 'volet rabattu')
 }
+
+// Assembler deux PDF et un cahier, dans l'ordre choisi, puis exporter le tout.
+await page.setViewportSize({ width: 1250, height: 730 })
+const makePdf = async (name, count, width) => {
+  const d = await PDFDocument.create()
+  for (let i = 0; i < count; i++) d.addPage([width, 800]).drawText(`${name} ${i + 1}`, { x: 40, y: 700 })
+  return { name: `${name}.pdf`, mimeType: 'application/pdf', buffer: Buffer.from(await d.save()) }
+}
+await click('Fichier'); await page.getByRole('menuitem', { name: /Assembler des PDF/ }).click()
+const dialog = page.getByRole('dialog', { name: 'Assembler des PDF' })
+await dialog.getByTestId('merge-input').setInputFiles([await makePdf('A', 2, 500), await makePdf('B', 3, 600), { name: 'casse.pdf', mimeType: 'application/pdf', buffer: Buffer.from('non') }])
+await dialog.getByText('Non ajouté : casse.pdf.').waitFor()
+await dialog.getByLabel('Ajouter un cahier').selectOption({ label: 'Mon premier cahier (1 p.)' })
+await dialog.getByRole('button', { name: 'Monter B' }).click()
+await dialog.getByLabel('Nom du document').fill('Cours réunis')
+await dialog.getByRole('button', { name: 'Assembler (6 pages)' }).click()
+await page.getByText('Page 1 / 6').waitFor()
+await page.getByRole('dialog').getByText('Enregistrer sous').waitFor()
+const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('dialog').getByRole('button', { name: 'Enregistrer', exact: true }).click()])
+const merged = await PDFDocument.load(readFileSync(await download.path()))
+assert.deepEqual(merged.getPages().map((p) => Math.round(p.getWidth())).slice(0, 5), [600, 600, 600, 500, 500])
+assert.equal(merged.getPageCount(), 6)
 
 assert.deepEqual(errors, [])
 console.log('E2E fenêtre unique et dessin : OK')

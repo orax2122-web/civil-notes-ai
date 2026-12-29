@@ -15,6 +15,7 @@ import { bounds } from './geometry'
 import { THEMES } from './themes'
 import { beforeHandOver, isOwner } from './single'
 import { programFolders } from './program'
+import { MergeDialog, type MergePart } from './Merge'
 import { Grip, useWidth } from './Grip'
 import { RecordingItem, clock, useRecorder } from './Audio'
 import { SciModule } from './sci/SciModule'
@@ -101,6 +102,7 @@ export default function App() {
   const [selected, setSelected] = useState(0)
   const [notice, setNotice] = useState('')
   const [diag, setDiag] = useState(false)
+  const [merging, setMerging] = useState(false)
   const [calc, setCalc] = useState(false)
   const [sci, setSci] = useState(false)
   const [sciRequest, setSciRequest] = useState<{ section: 'formulas'; at: number } | null>(null)
@@ -623,6 +625,30 @@ export default function App() {
     }
   }
 
+  /** Un seul cahier à partir de fichiers PDF et de cahiers : les pages sont copiées, rien n'est modifié. */
+  async function assemble(name: string, parts: MergePart[]) {
+    const id = uid(), pages: Page[] = []
+    for (const part of parts) {
+      if (part.kind === 'file') {
+        const asset = await addAsset(`${part.name}.pdf`, 'application/pdf', part.data)
+        pages.push(...part.info.map((x, i) => ({ ...newPage(id, { ...DEFAULT_PAPER, template: 'blank', width: x.width, height: x.height, margin: 0 }), pdf: { asset: asset.id, index: i, text: x.text } })))
+      } else {
+        const source = libRef.current.notebooks.find((n) => n.id === part.id)!
+        for (const pageId of source.pageIds) {
+          const old = libRef.current.pages.find((p) => p.id === pageId)!
+          pages.push({ ...old, id: uid(), notebookId: id, updatedAt: Date.now(), elements: old.elements.map((e) => ({ ...e, id: uid() })) })
+        }
+      }
+    }
+    mutate((l) => ({ ...l, pages: [...l.pages, ...pages], notebooks: [...l.notebooks, { id, name, folderId: null, favorite: false, pageIds: pages.map((p) => p.id), updatedAt: Date.now() }] }))
+    setMerging(false)
+    setHome(false)
+    open(pages[0].id)
+    setNotice(`« ${name} » : ${pages.length} pages assemblées. Les originaux sont intacts.`)
+    // Proposer tout de suite d'en faire un fichier PDF.
+    setDialog({ kind: 'saveas' })
+  }
+
   function addNotebookWith(name: string, make: (notebookId: string) => Page[]) {
     const id = uid(), pages = make(id)
     mutate((l) => ({ ...l, pages: [...l.pages, ...pages], notebooks: [...l.notebooks, { id, name, folderId: null, favorite: false, pageIds: pages.map((p) => p.id), updatedAt: Date.now() }] }))
@@ -888,6 +914,7 @@ export default function App() {
                 <h2>Créer et ouvrir</h2>
                 <button role="menuitem" onClick={() => addNotebook(null)}>📓 Nouveau cahier</button>
                 <button role="menuitem" onClick={() => officeInput.current!.click()}>📥 Importer un fichier…<small>PDF, Word, Excel, PowerPoint, CSV</small></button>
+                <button role="menuitem" onClick={() => setMerging(true)}>📚 Assembler des PDF…<small>Réunir plusieurs documents en un seul</small></button>
                 <h2>Enregistrer</h2>
                 <p className="saved-info">✓ <b>Vos notes s’enregistrent toutes seules</b> dans l’application, sur cette tablette. Vous n’avez rien à faire.</p>
                 <button role="menuitem" onClick={() => setDialog({ kind: 'saveas' })}>📄 Enregistrer sous…<small>Créer un PDF, une image ou une copie</small></button>
@@ -1025,6 +1052,10 @@ export default function App() {
         <ImageEditor image={editImage} onCancel={() => setEditImage(null)} onApply={(img) => { changeElements(page.elements.map((e) => (e.id === img.id ? img : e))); setEditImage(null) }} />
       )}
 
+      {merging && (
+        <MergeDialog onCancel={() => setMerging(false)} onAssemble={assemble}
+          notebooks={lib.notebooks.filter((n) => !lib.pages.some((p) => p.notebookId === n.id && p.sheet)).map((n) => ({ id: n.id, name: n.name, count: n.pageIds.length }))} />
+      )}
       {dialog && (
         <div className="overlay" onClick={(e) => e.target === e.currentTarget && (dialog.kind === 'sheetmode' ? dialog.choose(null) : setDialog(null))}>
           <form className="dialog" role="dialog" aria-modal="true" onSubmit={(e) => {
