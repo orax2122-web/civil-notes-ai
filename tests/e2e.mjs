@@ -112,7 +112,7 @@ assert.ok(Math.max(...ys) - Math.min(...ys) < 0.01, 'règle')
 
 // Compas : la mine tournée d'un tour trace un cercle de rayon constant.
 {
-  await click('Règle'); await click('Compas')
+  await click('Règle'); await click('Affichage'); await click('Compas')
   const R = 40 * 96 / 25.4, cx = (210 * 96 / 25.4) / 2, cy = Math.min(297 * 96 / 25.4, c.height / zoom / 2)
   const onScreen = (a) => [c.width / 2 + R * zoom * Math.cos(a), 12 + (cy + R * Math.sin(a)) * zoom]
   const before = (await elements()).length
@@ -122,6 +122,18 @@ assert.ok(Math.max(...ys) - Math.min(...ys) < 0.01, 'règle')
   const circle = after.find((e) => e.type === 'stroke' && e.pts.length > 100 && e.pts.every(([x, y]) => Math.abs(Math.hypot(x - cx, y - cy) - R) < 1))
   assert.ok(circle, 'compas : cercle de 4 cm')
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/compas.png` })
+  // Le cercle tracé se déplace ailleurs sur la feuille, puis le stylo revient.
+  await click('✥ Déplacer le tracé')
+  await page.getByText('1 objet(s)').waitFor()
+  const start = onScreen(Math.PI)
+  await stroke([start, [start[0] + 60, start[1] + 90]])
+  await page.waitForTimeout(400)
+  const moved = (await elements()).find((e) => e.id === circle.id)
+  assert.ok(Math.abs(moved.pts[0][0] - circle.pts[0][0] - 60 / zoom) < 3 && Math.abs(moved.pts[0][1] - circle.pts[0][1] - 90 / zoom) < 3, 'compas : cercle déplacé')
+  await click('Fermer')
+  await click('Accueil')
+  assert.equal(await page.getByRole('button', { name: 'Stylo', exact: true }).getAttribute('aria-pressed'), 'true', 'retour au stylo')
+  await click('Affichage')
   await click('Compas'); await click('Règle')
 }
 
@@ -293,13 +305,13 @@ const saveAs = async (format) => {
   await page.getByLabel('Nom du fichier').fill('Devoir 3')
   await page.locator(`input[name=format][value="${format}"]`).check()
 }
-for (const [format, ext, magic] of [['pdf', 'pdf', '%PDF'], ['png', 'png', '\x89PNG'], ['cn', 'json', '{"ap']]) {
+for (const [format, ext, magic] of [['pdf', 'pdf', '%PDF'], ['png', 'png', '\x89PNG'], ['cn', 'json', '{"ap'], ['docx', 'docx', 'PK\x03\x04'], ['pptx', 'pptx', 'PK\x03\x04'], ['xlsx', 'xlsx', 'PK\x03\x04']]) {
   await saveAs(format)
   const [d] = await Promise.all([page.waitForEvent('download'), click('Enregistrer')])
   assert.equal(d.suggestedFilename(), `Devoir 3.${ext}`)
   const bytes = readFileSync(await d.path())
   assert.equal(bytes.subarray(0, 4).toString('latin1'), magic, format)
-  if (process.env.SHOTS && format === 'pdf') await d.saveAs(`${process.env.SHOTS}/essai.pdf`)
+  if (process.env.SHOTS && ['pdf', 'docx', 'pptx', 'xlsx'].includes(format)) await d.saveAs(`${process.env.SHOTS}/essai.${ext}`)
 }
 await saveAs('copy'); await click('Enregistrer')
 await page.getByText('Copie créée').waitFor()

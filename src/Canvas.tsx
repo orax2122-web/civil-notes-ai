@@ -11,7 +11,7 @@ export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 
 export interface Area { x: number; y: number; w: number; h: number }
 export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean; wholeStroke?: boolean; compass?: boolean; marks?: boolean /* bords gradués, affichés sauf refus */ }
 export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[]; addNote(color: string): void; copy(): Element[]; paste(els: Element[]): void }
-interface Props { page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void }
+interface Props { page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; /** Un trait ou un arc vient d'être tracé avec un instrument. */ onTraced?(id: string): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void }
 
 type Action =
   | { k: 'draw'; el: Element; hold?: number; rest?: XY; snapped?: { stroke: Extract<Element, { type: 'stroke' }>; at: XY }; edge?: (q: XY) => XY }
@@ -390,6 +390,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (ev.pointerType === 'pen') penAt.current = Date.now()
     const start = (a: Action) => { action.current = { id: ev.pointerId, a } }
 
+    // Un tracé choisi se déplace d'abord, même sous un instrument.
+    if (st.tool === 'lasso' && sel.current.length) {
+      const chosen = P.current.page.elements.filter((x) => sel.current.includes(x.id)), b = bounds(chosen)
+      if (b && w[0] >= b.x - 8 && w[0] <= b.x + b.w + 8 && w[1] >= b.y - 8 && w[1] <= b.y + b.h + 8) {
+        preview.current = P.current.page.elements
+        return start({ k: 'move', from: w, base: preview.current, box: b })
+      }
+    }
     // Le compas passe avant les instruments plats : il se pose dessus pour prendre une mesure.
     const part = st.compass ? grabCompass(compass.current, w, view.current.s) : null
     if (part) {
@@ -558,7 +566,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       clearTimeout(a.hold)
       const empty = a.el.type === 'shape' && !a.snapped && dist(a.el.pts[0], a.el.pts[1]) < 3
       if (!empty) commit([...els, a.el])
-    } else if (a.k === 'compass') { if (a.el && Math.abs(a.sweep) * compass.current.r > 4) commit([...els, a.el]) }
+      if (!empty && a.edge) P.current.onTraced?.(a.el.id)
+    } else if (a.k === 'compass') {
+      if (a.el && Math.abs(a.sweep) * compass.current.r > 4) { commit([...els, a.el]); P.current.onTraced?.(a.el.id) }
+    }
     else if (a.k === 'erase') { if (a.els !== els) commit(a.els) }
     else if (a.k === 'pan') { const to = flipped(screen(ev)[1] - a.from[1]); if (to) P.current.onFlip(to) }
     else if (a.k === 'lasso') setSel(lassoSelect(els, a.poly))

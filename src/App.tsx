@@ -3,7 +3,7 @@ import { Canvas, type Area, type CanvasHandle, type Settings, type Tool } from '
 import { diff, load, write } from './db'
 import { DEFAULT_PAPER, MM, TEMPLATES, mergeById, mergeLibrary, newPage, parseBackup, search, uid, withoutTrash, BOOKMARK_COLORS, NOTE_COLORS, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
 import { canChoosePlace, saveFile } from './files'
-import { capture, exportPdf, pngBytes } from './export'
+import { capture, exportPdf, pngBytes, renderPage } from './export'
 import { addAsset, preparePhoto, readPdf } from './assets'
 import { makeBackup, restoreAssets } from './backup'
 import { ImageEditor } from './ImageEditor'
@@ -21,13 +21,15 @@ import { Grip, useWidth } from './Grip'
 import { RecordingItem, clock, useRecorder } from './Audio'
 import { SciModule } from './sci/SciModule'
 import { Icon, type IconName } from './Icon'
+import { SaveAs } from './SaveAs'
+import { jpegOf, renderDocx } from './office/docx'
+import { toDocx, toPptx, toXlsx, type PageImage } from './office/write'
+import { applyEdits, readCsv, readXlsx, toCsv, writeXlsx } from './office/xlsx'
 import { backupAge, canShare, lastBackup, markBackup, needsBackup, shareFile } from './safety'
 import { ToolDialog, type Result, type ToolKind } from './eng/Tools'
 import { SheetView, decodeText, isCsv } from './SheetView'
 import { getAsset } from './db'
-import { renderDocx } from './office/docx'
 import { renderPptx } from './office/pptx'
-import { readCsv, readXlsx } from './office/xlsx'
 import { sheetPages } from './office/sheetpages'
 import { Diagnostic } from './Diagnostic'
 
@@ -39,13 +41,6 @@ const TOOLS: [Tool, IconName, string][] = [
 ]
 /** Nom écrit sous l'icône, quand le nom complet est trop long. */
 const SHORT: Partial<Record<Tool, string>> = { fountain: 'Plume', lasso: 'Lasso', hand: 'Main', capture: 'Capture' }
-const SAVE_CHOICES: [string, string, string][] = [
-  ['pdf', 'PDF de tout le cahier', 'Pour remettre un travail, imprimer ou envoyer.'],
-  ['pdf-page', 'PDF de cette page', 'Une seule page.'],
-  ['png', 'Image de cette page', 'Format PNG.'],
-  ['cn', 'Fichier Civil Notes', 'Ce cahier, modifiable, à rouvrir dans l’application.'],
-  ['copy', 'Copie du cahier', 'Un double dans l’application, sous un autre nom.'],
-]
 const FORMATS: Record<string, [number, number]> = { A5: [148, 210], A4: [210, 297], A3: [297, 420], Lettre: [216, 279] }
 
 type Dialog =
@@ -109,6 +104,21 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [diag, setDiag] = useState(false)
   const [merging, setMerging] = useState(false)
+  // Dernier tracé fait avec un instrument, qu'on propose de déplacer ; puis l'outil à reprendre.
+  const [traced, setTraced] = useState<string | null>(null)
+  const resume = useRef<Tool | null>(null)
+  const hadSelection = useRef(false)
+  useEffect(() => {
+    if (hadSelection.current && !selected && resume.current) {
+      const tool = resume.current
+      resume.current = null
+      setSettings((s) => (s.tool === 'lasso' ? { ...s, tool } : s))
+    }
+    hadSelection.current = selected > 0
+  }, [selected])
+  // Dossier choisi pour la copie ; « undefined » : le même que l'original.
+  const [copyFolder, setCopyFolder] = useState<string | null | undefined>(undefined)
+  useEffect(() => setCopyFolder(undefined), [dialog?.kind])
   const [fullscreen, setFullscreen] = useState(false)
   useEffect(() => {
     const follow = () => setFullscreen(!!document.fullscreenElement)
@@ -426,22 +436,42 @@ export default function App() {
   async function saveAs(rawName: string, format: string) {
     const name = rawName.replace(/[\\/:*?"<>|]+/g, '-').trim() || notebook!.name
     const pages = notebook!.pageIds.map((id) => libRef.current.pages.find((p) => p.id === id)!)
+    // Une feuille de calcul n'a pas d'image : elle ne part pas dans un PDF ou un fichier Office.
+    const drawn = pages.filter((p) => !p.sheet)
     const current = libRef.current.pages.find((p) => p.id === page!.id)!
     try {
       if (format === 'copy') {
         const id = uid()
         const copies = pages.map((p) => ({ ...p, id: uid(), notebookId: id, updatedAt: Date.now() }))
-        mutate((l) => ({ ...l, pages: [...l.pages, ...copies], notebooks: [...l.notebooks, { ...notebook!, id, name, favorite: false, pageIds: copies.map((p) => p.id), updatedAt: Date.now() }] }))
+        mutate((l) => ({ ...l, pages: [...l.pages, ...copies], notebooks: [...l.notebooks, { ...notebook!, id, name, folderId: copyFolder === undefined ? notebook!.folderId : copyFolder, favorite: false, pageIds: copies.map((p) => p.id), updatedAt: Date.now() }] }))
         open(copies[index].id)
         setNotice(`Copie créée : « ${name} ». Vous travaillez maintenant dans la copie.`)
       } else if (format === 'png') {
         setNotice(await saveFile(`${name}.png`, async () => new Blob([await pngBytes(current)], { type: 'image/png' })))
       } else if (format === 'cn') {
         setNotice(await json(name, () => makeBackup({ folders: [], notebooks: [{ ...notebook!, name, folderId: null }], pages })))
+      } else if (format === 'sheet-xlsx' || format === 'sheet-csv') {
+        const sheet = current.sheet!, a = (await getAsset(sheet.source))!
+        setNotice(await saveFile(`${name}.${format === 'sheet-xlsx' ? 'xlsx' : 'csv'}`, async () => {
+          if (format === 'sheet-xlsx') return new Blob([(await writeXlsx(a.data, sheet.edits)) as BlobPart])
+          const read = /\.(csv|tsv)$/i.test(sheet.name) ? [readCsv(new TextDecoder().decode(a.data))] : await readXlsx(a.data)
+          return new Blob([toCsv(applyEdits(read, sheet.edits)[0])], { type: 'text/csv' })
+        }))
+      } else if (format === 'docx' || format === 'pptx' || format === 'xlsx') {
+        setNotice(await saveFile(`${name}.${format}`, async () => {
+          const images: PageImage[] = []
+          for (const [i, p] of drawn.entries()) {
+            setNotice(`Préparation de la page ${i + 1} sur ${drawn.length}…`)
+            const texts = p.elements.flatMap((e) => ((e.type === 'text' || e.type === 'note' || e.type === 'comment') && e.text ? [e.text] : []))
+            images.push({ jpeg: await jpegOf(await renderPage(p)), widthMm: p.paper.width, heightMm: p.paper.height, texts })
+          }
+          const made = await (format === 'docx' ? toDocx : format === 'pptx' ? toPptx : toXlsx)(images)
+          return new Blob([made as BlobPart])
+        }))
       } else {
         setNotice(await saveFile(`${name}.pdf`, async () => {
           setNotice('Préparation du PDF…')
-          return new Blob([(await exportPdf(format === 'pdf-page' ? [current] : pages)) as BlobPart], { type: 'application/pdf' })
+          return new Blob([(await exportPdf(format === 'pdf-page' ? [current] : drawn)) as BlobPart], { type: 'application/pdf' })
         }))
       }
     } catch (e) {
@@ -1048,6 +1078,7 @@ export default function App() {
             onNote={(id) => setDialog({ kind: 'note', id })}
             onCapture={showCapture}
             onFlip={flip}
+            onTraced={setTraced}
             onDoubleTap={() => {
               const erasing = settings.tool === 'eraser'
               if (!erasing) lastPen.current = settings.tool
@@ -1067,6 +1098,17 @@ export default function App() {
               onOpen={(id) => open(id)} onClose={() => setSearching(false)} />
           )}
           {diag && <Diagnostic onClose={() => setDiag(false)} />}
+          {!selected && traced && page.elements.some((e) => e.id === traced) && (
+            <div className="float">
+              <button onClick={() => {
+                const id = traced
+                if (settings.tool !== 'lasso') resume.current = settings.tool
+                setTraced(null); setSettings((s) => ({ ...s, tool: 'lasso' }))
+                setTimeout(() => canvas.current?.select([id]), 0)
+              }}>✥ Déplacer le tracé</button>
+              <button aria-label="Masquer la proposition" onClick={() => setTraced(null)}>✕</button>
+            </div>
+          )}
           {selected > 0 && (
             <div className="float">
               <span>{selected} objet(s)</span>
@@ -1201,20 +1243,8 @@ export default function App() {
                 <button type="button" onClick={() => navigator.clipboard.writeText(dialog.text).then(() => setNotice('Texte copié.'), () => setNotice('Sélectionnez le texte pour le copier.'))}>Copier</button>
               </>
             ) : dialog.kind === 'saveas' ? (
-              <>
-                <h2>Enregistrer sous</h2>
-                <label>Nom<input name="name" aria-label="Nom du fichier" defaultValue={notebook.name} /></label>
-                {page.sheet && <p>Pour un classeur, utilisez « Exporter XLSX » ou « Exporter CSV » au-dessus du tableau.</p>}
-                <fieldset className="choices">
-                  <legend>Que voulez-vous créer ?</legend>
-                  {(page.sheet ? SAVE_CHOICES.filter(([v]) => v === 'cn' || v === 'copy') : SAVE_CHOICES).map(([value, label, help], i) => (
-                    <label key={value}><input type="radio" name="format" value={value} defaultChecked={i === 0} /><span><b>{label}</b><small>{help}</small></span></label>
-                  ))}
-                </fieldset>
-                <p>{canChoosePlace()
-                  ? 'Après « Enregistrer », la tablette vous demande le dossier. La copie du cahier reste dans l’application.'
-                  : 'Les fichiers vont dans « Téléchargements ». Pour choisir le dossier : Chrome ⋮ › Paramètres › Téléchargements › « Demander où enregistrer ».'}</p>
-              </>
+              <SaveAs name={notebook.name} sheet={!page.sheet ? 'none' : /\.(csv|tsv)$/i.test(page.sheet.name) ? 'csv' : 'xlsx'}
+                folders={lib.folders} folder={copyFolder === undefined ? notebook.folderId : copyFolder} onFolder={setCopyFolder} onClose={() => setDialog(null)} />
             ) : dialog.kind === 'paper' ? (
               <PaperForm paper={page.paper} onChange={(paper) => patchPage(page.id, { paper })} />
             ) : (
