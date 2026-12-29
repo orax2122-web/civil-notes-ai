@@ -6,6 +6,9 @@ import { HomeSide, folderTree, type View } from './HomeSide'
 import { folderLabel } from './program'
 import { FolderPicker } from './FolderPicker'
 import { Grip, useSidePanel } from './Grip'
+import { Icon } from './Icon'
+
+const TINTS = ['#1763a6', '#d9580c', '#0f8a6c', '#7a5cc4', '#9a7408']
 
 // Les vignettes sont préparées une par une et gardées tant que la page ne change pas.
 const thumbs = new Map<string, string>()
@@ -87,9 +90,11 @@ interface Props { library: Library; beside: boolean; onOpen(pageId: string): voi
   onNewFolder(parentId: string | null): void; onRenameFolder(f: Folder): void; onDeleteFolder(f: Folder): void
   onRename(n: Notebook): void; onDelete(n: Notebook): void; onFolder(n: Notebook, folderId: string | null): void
   /** Nouvel ordre choisi à la main : les identifiants des cahiers. */
-  onReorder(ids: string[]): void }
+  onReorder(ids: string[]): void
+  /** Âge de la dernière copie de secours, et de quoi en faire une. */
+  backup: string; onBackup(): void }
 
-export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onClose, wallpaper, onRename, onDelete, onFolder, onReorder, trash, onRestore, onPurge, onSettings, onNewFolder, onRenameFolder, onDeleteFolder }: Props) {
+export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onClose, wallpaper, onRename, onDelete, onFolder, onReorder, trash, onRestore, onPurge, onSettings, onNewFolder, onRenameFolder, onDeleteFolder, backup, onBackup }: Props) {
   const backdrop = useBackdrop(wallpaper)
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>(() => (localStorage.getItem('cn:sort') as Sort) || 'date')
@@ -129,8 +134,10 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   const tiles = (list: Folder[], parentId: string | null) => (
     <div className="folder-grid" data-testid="folders">
       {list.map((f) => (
-        <button key={f.id} className="folder-tile" onClick={() => show(f.id)}>
-          <span aria-hidden="true">📁</span><b>{f.name}</b><small>{inFolder(f.id).length} note{inFolder(f.id).length > 1 ? 's' : ''}</small>
+        <button key={f.id} className="folder-tile" style={{ ['--c' as string]: TINTS[list.indexOf(f) % TINTS.length] }} onClick={() => show(f.id)}>
+          <b>{f.name}</b><small>{inFolder(f.id).length} note{inFolder(f.id).length > 1 ? 's' : ''}</small>
+          {/* La part de toutes les notes rangée dans ce dossier. */}
+          <i className="share" title="Part de vos notes rangées ici"><u style={{ width: `${all.length ? (100 * inFolder(f.id).length) / all.length : 0}%` }} /></i>
         </button>
       ))}
       <button className="folder-tile folder-new" onClick={() => onNewFolder(parentId)}><span aria-hidden="true">＋</span><b>Nouveau dossier</b></button>
@@ -148,7 +155,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   const listed = arrange(word && view !== 'trash' ? shown.filter((n) => found.has(n.notebook.id)) : shown)
   // Le travail récent d'abord, au-dessus des dossiers ; chaque note n'apparaît qu'une fois.
   const split = view === 'all' && sort === 'date' && !word && !moving
-  const recent = split ? listed.slice(0, 4) : [], others = split ? listed.slice(4) : listed
+  const recent = split ? listed.slice(0, 5) : [], others = split ? listed.slice(5) : listed
 
   /** Range la partie affichée sans déranger la place des autres cahiers. */
   function reorder(ids: string[]) {
@@ -243,7 +250,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
         <button aria-label="Afficher les dossiers" aria-pressed={side.open} onClick={() => side.choose(!side.open)}>☰</button>
         <h1>Mes notes</h1>
         <input type="search" aria-label="Chercher dans mes notes" placeholder="Chercher dans mes notes" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <button onClick={() => onImport(folder?.id ?? null)}>📥 Importer</button>
+        <button onClick={() => onImport(folder?.id ?? null)}><Icon name="imp" size={18} />Importer</button>
         <button onClick={onClose}>Reprendre</button>
       </div>
       {moving && (
@@ -275,8 +282,18 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
       <div data-testid="all-notes">
       {recent.length > 0 && (
         <>
-          <h2>Récentes</h2>
-          <div className="grid" data-testid="recent">{recent.map(card)}</div>
+          <div className="recents" data-testid="recent">
+            <section>
+              <h2>Reprendre où vous en étiez</h2>
+              <div className={'hero' + (recent[0].cover.pdf || recent[0].cover.bg || recent[0].cover.elements.some((e) => e.type === 'image') ? '' : ' blueprint')}>{card(recent[0])}</div>
+            </section>
+            {recent.length > 1 && (
+              <section>
+                <h2>Récentes</h2>
+                <div className="rows">{recent.slice(1).map(card)}</div>
+              </section>
+            )}
+          </div>
         </>
       )}
       {!word && !moving && view === 'all' && (
@@ -319,7 +336,13 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
       {dockedFolder && view !== docked && (
         <button className="dock" aria-label={`Rouvrir la fenêtre ${folderLabel(library.folders, dockedFolder)}`} onClick={() => { show(dockedFolder.id); setDocked(null) }}>📁 {folderLabel(library.folders, dockedFolder)}</button>
       )}
-      {view !== 'trash' && !moving && <button className="compose" aria-label="＋ Nouvelle note" title="Nouvelle note" onClick={() => onNew(['all', 'fav'].includes(view) ? null : view)}>✎</button>}
+      {view !== 'trash' && !moving && <button className="compose" aria-label="＋ Nouvelle note" title="Nouvelle note" onClick={() => onNew(['all', 'fav'].includes(view) ? null : view)}><Icon name="plus" size={20} />Nouvelle note</button>}
+      <div className="title-block">
+        <span><u>Projet</u>Génie civil</span>
+        <span><u>Notes</u>{all.length}</span>
+        <span><u>Date</u>{new Date().toLocaleDateString('fr-FR')}</span>
+        <span className="backup">Dernière copie de secours : {backup}<button onClick={onBackup}>Sauvegarder</button></span>
+      </div>
     </div>
   )
 }

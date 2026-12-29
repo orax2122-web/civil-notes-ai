@@ -1,6 +1,7 @@
 /** Panneau de gauche de « Mes notes » : toutes les notes, favoris, corbeille et dossiers. */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Folder } from './model'
+import { Icon } from './Icon'
 
 /** « all », « fav », « trash » ou l'identifiant d'un dossier. */
 export type View = string
@@ -27,7 +28,7 @@ export function HomeSide({ view, folders, counts, onView, onSettings, onNewFolde
   const [manage, setManage] = useState(false)
   // La liste entière reste repliée tant qu'on ne touche pas « Dossiers ».
   const [unfolded, setUnfolded] = useState(false)
-  const row = (id: View, icon: string, label: string, count: number) => (
+  const row = (id: View, icon: ReactNode, label: string, count: number) => (
     <button className="side-row" aria-current={view === id ? 'true' : undefined} onClick={() => onView(id)}>
       <span aria-hidden="true">{icon}</span><span>{label}</span><small>{count}</small>
     </button>
@@ -42,7 +43,7 @@ export function HomeSide({ view, folders, counts, onView, onSettings, onNewFolde
       <div key={f.id}>
         <div className="side-folder" style={{ paddingLeft: depth * 10 }}>
           {children ? <button className="twist" aria-label={`${closed(f.id) ? 'Déplier' : 'Replier'} ${f.name}`} onClick={() => toggle(f.id)}>{closed(f.id) ? '›' : '⌄'}</button> : <span className="twist" />}
-          {row(f.id, '📁', f.name, counts.folder(f.id))}
+          {row(f.id, <Icon name="folder" size={20} />, f.name, counts.folder(f.id))}
         </div>
         {manage && (
           <div className="side-manage" style={{ paddingLeft: depth * 10 + 40 }}>
@@ -58,13 +59,13 @@ export function HomeSide({ view, folders, counts, onView, onSettings, onNewFolde
 
   return (
     <nav className="home-side" aria-label="Classement des notes">
-      <div className="side-top"><b>Civil Notes</b><button aria-label="Réglages" title="Réglages" onClick={onSettings}>⚙</button></div>
-      {row('all', '📓', 'Toutes les notes', counts.all)}
-      {row('fav', '⭐', 'Favoris', counts.fav)}
-      {row('trash', '🗑', 'Corbeille', counts.trash)}
+      <div className="side-top"><b>Civil Notes</b><button aria-label="Réglages" title="Réglages" onClick={onSettings}><Icon name="gear" size={20} /></button></div>
+      {row('all', <Icon name="note" size={20} />, 'Toutes les notes', counts.all)}
+      {row('fav', <Icon name="star" size={20} />, 'Favoris', counts.fav)}
+      {row('trash', <Icon name="bin" size={20} />, 'Corbeille', counts.trash)}
       <hr />
       <button className="side-title" aria-expanded={unfolded || manage} onClick={() => { setUnfolded(!(unfolded || manage)); setManage(false) }}>
-        <span aria-hidden="true">🗂</span><span>Dossiers</span><small>{unfolded || manage ? '⌄' : '›'}</small>
+        <span aria-hidden="true"><Icon name="folder" size={20} /></span><span>Dossiers</span><small>{unfolded || manage ? '⌄' : '›'}</small>
       </button>
       {(unfolded || manage) && tree(null, 0)}
       {manage && <button className="side-row" onClick={() => onNewFolder(null)}><span aria-hidden="true">＋</span><span>Nouveau dossier</span></button>}

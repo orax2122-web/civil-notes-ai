@@ -8,7 +8,7 @@ import { imageFor, onAssetReady, pdfBackground } from './assets'
 
 export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand' | 'capture'
 export interface Area { x: number; y: number; w: number; h: number }
-export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean; wholeStroke?: boolean }
+export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean; wholeStroke?: boolean; marks?: boolean /* bords gradués, affichés sauf refus */ }
 export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[]; addNote(color: string): void; copy(): Element[]; paste(els: Element[]): void }
 interface Props { page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void }
 
@@ -56,11 +56,42 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return c
   }
 
+  const across = useRef<HTMLCanvasElement>(null), upright = useRef<HTMLCanvasElement>(null)
+  const marked = useRef('')
+
+  /** Bords gradués en centimètres, qui suivent le zoom et le déplacement de la feuille. */
+  function drawMarks() {
+    const h = across.current, side = upright.current
+    if (!h || !side || !h.clientWidth) return
+    const d = window.devicePixelRatio || 1, v = view.current, cm = 10 * MM * v.s, paper = P.current.page.paper
+    const color = getComputedStyle(h).color
+    const key = [v.s, v.x, v.y, d, h.clientWidth, side.clientHeight, paper.width, paper.height, color].join()
+    if (key === marked.current) return
+    marked.current = key
+    for (const [cv, flat, from, length] of [[h, true, v.x, paper.width / 10], [side, false, v.y, paper.height / 10]] as const) {
+      const w = cv.clientWidth, t = cv.clientHeight
+      cv.width = w * d; cv.height = t * d
+      const c = cv.getContext('2d')!
+      c.scale(d, d); c.strokeStyle = c.fillStyle = color; c.lineWidth = 0.8; c.font = '600 10px "Barlow Semi Condensed", sans-serif'; c.textBaseline = 'top'
+      c.beginPath()
+      // Millimètres visibles seulement quand ils se distinguent.
+      const step = cm >= 40 ? 1 : cm >= 14 ? 5 : 10
+      for (let mm = 0; mm <= length * 10; mm += step) {
+        const at = from + (mm / 10) * cm, size = mm % 10 === 0 ? 9 : mm % 5 === 0 ? 6 : 3
+        if (at < 0 || at > (flat ? w : t)) continue
+        if (flat) { c.moveTo(at, t); c.lineTo(at, t - size) } else { c.moveTo(w, at); c.lineTo(w - size, at) }
+        if (mm % 10 === 0 && (cm >= 18 || mm % 50 === 0)) c.fillText(String(mm / 10), flat ? at + 2 : 2, flat ? 2 : at + 2)
+      }
+      c.stroke()
+    }
+  }
+
   /** Ce qui est actuellement peint sur la feuille, pour ne refaire que ce qui a changé. */
   const painted = useRef<{ key: unknown[]; els: Element[] } | null>(null)
 
   function drawBase() {
     if (!base.current) return
+    drawMarks()
     const cv = base.current, c = cv.getContext('2d')!, d = window.devicePixelRatio || 1, v = view.current
     const { page } = P.current, a = action.current?.a
     const bg = page.bg ? imageFor(page.bg.asset) : null
@@ -514,8 +545,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     commit(!text ? els.filter((e) => e !== old) : old ? els.map((e) => (e === old ? next : e)) : [...els, next])
   }
 
+  const marks = P.current.settings.marks !== false
   return (
-    <div className="canvas" ref={wrap} data-testid="canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={(e) => { if (action.current?.loose) up(e) }} onContextMenu={(e) => e.preventDefault()}>
+    <>
+    {marks && <><canvas className="marks across" ref={across} aria-hidden="true" /><canvas className="marks upright" ref={upright} aria-hidden="true" /><span className="marks corner" aria-hidden="true" /></>}
+    <div className={marks ? 'canvas marked' : 'canvas'} ref={wrap} data-testid="canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={(e) => { if (action.current?.loose) up(e) }} onContextMenu={(e) => e.preventDefault()}>
       <canvas ref={base} />
       <canvas ref={top} />
       {editing && (
@@ -530,5 +564,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         />
       )}
     </div>
+    </>
   )
 })

@@ -20,6 +20,7 @@ import { MergeDialog, type MergePart } from './Merge'
 import { Grip, useWidth } from './Grip'
 import { RecordingItem, clock, useRecorder } from './Audio'
 import { SciModule } from './sci/SciModule'
+import { Icon, type IconName } from './Icon'
 import { backupAge, canShare, lastBackup, markBackup, needsBackup, shareFile } from './safety'
 import { ToolDialog, type Result, type ToolKind } from './eng/Tools'
 import { SheetView, decodeText, isCsv } from './SheetView'
@@ -31,11 +32,13 @@ import { sheetPages } from './office/sheetpages'
 import { Diagnostic } from './Diagnostic'
 
 const COLORS = ['#111827', '#1d4ed8', '#dc2626', '#15803d', '#7c3aed', '#facc15']
-const TOOLS: [Tool, string, string][] = [
-  ['ball', '🖊', 'Stylo'], ['fountain', '✒️', 'Stylo plume'], ['pencil', '✏️', 'Crayon'], ['highlighter', '🖍', 'Surligneur'],
-  ['eraser', '🧽', 'Gomme'], ['lasso', '➰', 'Sélection'], ['line', '╱', 'Droite'], ['rect', '▭', 'Rectangle'], ['ellipse', '◯', 'Ellipse'],
-  ['text', 'T', 'Texte'], ['comment', '💬', 'Commentaire'], ['hand', '✋', 'Déplacer la page'], ['capture', '✂️', 'Capture de zone'],
+const TOOLS: [Tool, IconName, string][] = [
+  ['ball', 'pen', 'Stylo'], ['fountain', 'plume', 'Stylo plume'], ['pencil', 'crayon', 'Crayon'], ['highlighter', 'sur', 'Surligneur'],
+  ['eraser', 'gomme', 'Gomme'], ['lasso', 'lasso', 'Sélection'], ['line', 'line', 'Droite'], ['rect', 'rect', 'Rectangle'], ['ellipse', 'ellipse', 'Ellipse'],
+  ['text', 'text', 'Texte'], ['comment', 'comment', 'Commentaire'], ['hand', 'hand', 'Déplacer la page'], ['capture', 'scissors', 'Capture de zone'],
 ]
+/** Nom écrit sous l'icône, quand le nom complet est trop long. */
+const SHORT: Partial<Record<Tool, string>> = { fountain: 'Plume', lasso: 'Lasso', hand: 'Main', capture: 'Capture' }
 const SAVE_CHOICES: [string, string, string][] = [
   ['pdf', 'PDF de tout le cahier', 'Pour remettre un travail, imprimer ou envoyer.'],
   ['pdf-page', 'PDF de cette page', 'Une seule page.'],
@@ -283,7 +286,7 @@ export default function App() {
   const pickFiles = (folderId: string | null = null) => { importFolder.current = folderId; officeInput.current!.click() }
   const togglePanel = (name: 'file' | 'books') => { setSide(!(side && tab === name)); setTab(name) }
   const group = (label: string, children: ReactNode) => <div className="group"><div>{children}</div><small>{label}</small></div>
-  const command = (icon: string, label: string, run: () => void) => <button className="command" onClick={run}><span aria-hidden="true">{icon}</span>{label}</button>
+  const command = (icon: IconName, label: string, run: () => void) => <button className="command" onClick={run}><Icon name={icon} />{label}</button>
   /** Réglette avec boutons − et + et un aperçu de la taille. */
   const slider = (label: string, value: number, min: number, max: number, step: number, change: (v: number) => void, dot: number, color?: string) => (
     <div className="slider">
@@ -315,7 +318,7 @@ export default function App() {
         }}
         onPointerUp={release} onPointerLeave={release} onPointerCancel={release}
         onContextMenu={(e) => { e.preventDefault(); if (sized) openSizing(id, e.currentTarget) }}
-        onClick={() => { if (press.current.long) { press.current.long = false; return } setSizing(null); set({ tool: id }) }}>{icon}</button>
+        onClick={() => { if (press.current.long) { press.current.long = false; return } setSizing(null); set({ tool: id }) }}><Icon name={icon} /><span aria-hidden="true">{SHORT[id] ?? label}</span></button>
     )
   })
   const open = (id: string) => { setPageId(id); setHome(false); setQuery(''); if (innerWidth <= 900) setSide(false) }
@@ -779,18 +782,18 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <button aria-label="Menu" title="Cahiers" aria-expanded={!home && side && tab === 'books'} onClick={() => { if (home) { setHome(false); setTab('books'); setSide(true) } else togglePanel('books') }}>☰</button>
-        <button aria-label="Mes notes" title="Mes notes" onClick={() => { setSci(false); setBand(false); setHome(true) }}>📚</button>
-        <strong className="brand">Civil Notes AI</strong>
+        <button aria-label="Menu" title="Cahiers" aria-expanded={!home && side && tab === 'books'} onClick={() => { if (home) { setHome(false); setTab('books'); setSide(true) } else togglePanel('books') }}><Icon name="menu" /></button>
+        <button aria-label="Mes notes" title="Mes notes" onClick={() => { setSci(false); setBand(false); setHome(true) }}><Icon name="books" /></button>
+        <strong className="brand"><Icon name="poutre" size={26} />Civil Notes AI</strong>
         <input className="title" aria-label="Titre de la page" placeholder={`${notebook.name} · page ${index + 1}`} value={page.title} onChange={(e) => patchPage(page.id, { title: e.target.value })} />
         <span className={'status ' + status} role="status">{status === 'ok' ? '✓ Enregistré' : status === 'saving' ? 'Enregistrement…' : '⚠ Non enregistré'}</span>
-        <button aria-label="Enregistrer un fichier" title="Enregistrer sous (Ctrl+S)" onClick={() => setDialog({ kind: 'saveas' })}>💾</button>
-        <button aria-label="Chercher un mot-clé" title="Rechercher (Ctrl+F)" aria-pressed={searching} onClick={() => { setSearching(home || !searching); setHome(false) }}>🔍</button>
-        <button aria-label="Marque-page" title="Marque-page" aria-pressed={!!page.bookmark} onClick={() => setDialog({ kind: 'bookmarks' })}>🔖</button>
+        <button aria-label="Enregistrer un fichier" title="Enregistrer sous (Ctrl+S)" onClick={() => setDialog({ kind: 'saveas' })}><Icon name="save" /></button>
+        <button aria-label="Chercher un mot-clé" title="Rechercher (Ctrl+F)" aria-pressed={searching} onClick={() => { setSearching(home || !searching); setHome(false) }}><Icon name="search" /></button>
+        <button aria-label="Marque-page" title="Marque-page" aria-pressed={!!page.bookmark} onClick={() => setDialog({ kind: 'bookmarks' })}><Icon name="mark" /></button>
         <button aria-label="Favori page" aria-pressed={page.favorite} onClick={() => patchPage(page.id, { favorite: !page.favorite })}>{page.favorite ? '★' : '☆'}</button>
         {document.fullscreenEnabled && (
           <button aria-label={fullscreen ? 'Quitter le plein écran' : 'Agrandir en plein écran'} title={fullscreen ? 'Quitter le plein écran' : 'Plein écran'} aria-pressed={fullscreen}
-            onClick={() => (fullscreen ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => setNotice('Le plein écran est refusé ici.'))}>{fullscreen ? '❐' : '⛶'}</button>
+            onClick={() => (fullscreen ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => setNotice('Le plein écran est refusé ici.'))}><Icon name={fullscreen ? 'unfull' : 'full'} /></button>
         )}
       </header>
 
@@ -800,7 +803,7 @@ export default function App() {
       <input ref={officeInput} data-testid="office-input" type="file" accept=".docx,.xlsx,.pptx,.csv,.doc,.xls,.ppt,.pdf,.jpg,.jpeg,.png,.webp" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) setIncoming(f) }} />
       <input ref={file} type="file" accept=".json,.txt,application/json,text/plain" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importBackup(f); e.target.value = '' }} />
 
-      {remind && status !== 'error' && needsBackup(lib, backedUp) && (
+      {remind && !home && status !== 'error' && needsBackup(lib, backedUp) && (
         <div className="reminder">
           <span>Dernière copie de secours : {backupAge(backedUp)}. Vos notes ne sont que sur cette tablette.</span>
           <button className="primary" onClick={exportBackup}>Créer la copie</button>
@@ -817,8 +820,8 @@ export default function App() {
         {(recorder.state || (!home && !page.sheet)) && (
           <span className="undo-redo">
             {recorder.state && <button className="rec" aria-label="Arrêter l’enregistrement" onClick={recorder.stop}>⏹ {clock(recorder.elapsed)}</button>}
-            <button aria-label="Annuler" title="Annuler" onClick={() => step('undo')}>↶</button>
-            <button aria-label="Rétablir" title="Rétablir" onClick={() => step('redo')}>↷</button>
+            <button aria-label="Annuler" title="Annuler" onClick={() => step('undo')}><Icon name="undo" /></button>
+            <button aria-label="Rétablir" title="Rétablir" onClick={() => step('redo')}><Icon name="redo" /></button>
           </span>
         )}
       </div>
@@ -826,6 +829,9 @@ export default function App() {
         {ribbon === 'home' && (page.sheet ? <p>Feuille de calcul : modifiez les cellules dans le tableau ci-dessous.</p> : (
           <>
             {group('Stylets', toolButtons('ball', 'fountain', 'pencil', 'highlighter', 'eraser'))}
+            {group('Trait', ([['fin', 1.5, 5], ['moyen', 3, 9], ['épais', 6, 14]] as const).map(([name, size, dot]) => (
+              <button key={name} className="width" aria-label={`Trait ${name}`} title={`Trait ${name}`} aria-pressed={settings.size === size} onClick={() => set({ size })}><i style={{ width: dot, height: dot }} /></button>
+            )))}
             {group('Sélection', toolButtons('lasso', 'hand'))}
             {group('Couleur', <>
               {COLORS.map((c) => (
@@ -837,11 +843,11 @@ export default function App() {
         ))}
         {ribbon === 'insert' && (
           <>
-            {group('Pages', command('📄', 'Page vierge', () => insertPage(newPage(notebook.id, page.paper), index + 1)))}
+            {group('Pages', command('page', 'Page vierge', () => insertPage(newPage(notebook.id, page.paper), index + 1)))}
             {group('Fichiers', <>
-              {command('📥', 'Importer', () => pickFiles())}
-              {!page.sheet && command('📷', 'Photo', () => photoInput.current!.click())}
-              {!page.sheet && command('🖼', 'Image', () => imageInput.current!.click())}
+              {command('imp', 'Importer', () => pickFiles())}
+              {!page.sheet && command('camera', 'Photo', () => photoInput.current!.click())}
+              {!page.sheet && command('image', 'Image', () => imageInput.current!.click())}
             </>)}
             {!page.sheet && <>
               {group('Annotations', toolButtons('text', 'comment'))}
@@ -850,10 +856,10 @@ export default function App() {
                 {selected > 0 && page.elements.some((e) => e.type === 'note' && canvas.current?.selected().includes(e.id)) && <button onClick={() => setDialog({ kind: 'note', id: page.elements.find((e) => e.type === 'note' && canvas.current!.selected().includes(e.id))!.id })}>Écrire au clavier</button>}
               </>)}
               {group('Cours', <>
-                {command(recorder.state ? '⏹' : '🎙', recorder.state ? 'Arrêter' : 'Enregistrer l’audio', () => (recorder.state ? recorder.stop() : recorder.start(page.id)))}
-                {!!page.audio?.length && command('🔊', 'Écouter', () => setDialog({ kind: 'audio' }))}
+                {command(recorder.state ? 'stop' : 'mic', recorder.state ? 'Arrêter' : 'Enregistrer l’audio', () => (recorder.state ? recorder.stop() : recorder.start(page.id)))}
+                {!!page.audio?.length && command('sound', 'Écouter', () => setDialog({ kind: 'audio' }))}
               </>)}
-              {group('Repères', command('🔖', 'Marque-page', () => setDialog({ kind: 'bookmarks' })))}
+              {group('Repères', command('mark', 'Marque-page', () => setDialog({ kind: 'bookmarks' })))}
               {group('Formes', toolButtons('line', 'rect', 'ellipse'))}
               {group('Capture', toolButtons('capture'))}
             </>}
@@ -862,17 +868,17 @@ export default function App() {
         {ribbon === 'tools' && (
           <>
             {group('Calcul', <>
-              <span data-stay className="contents">{command('🔬', 'Calculatrice scientifique', () => { setHome(false); setDiag(false); setSciRequest(null); setSci(true) })}</span>
-              <span data-stay className="contents">{command('📚', 'Formulaire', () => { setHome(false); setDiag(false); setSciRequest({ section: 'formulas', at: Date.now() }); setSci(true) })}</span>
-              {command('📏', 'Conversion', () => setTool('units'))}
-              {command('📊', 'Statistiques', () => setTool('stats'))}
-              {command('📈', 'Graphique', () => setTool('graph'))}
+              <span data-stay className="contents">{command('calc', 'Calculatrice scientifique', () => { setHome(false); setDiag(false); setSciRequest(null); setSci(true) })}</span>
+              <span data-stay className="contents">{command('book', 'Formulaire', () => { setHome(false); setDiag(false); setSciRequest({ section: 'formulas', at: Date.now() }); setSci(true) })}</span>
+              {command('ruler', 'Conversion', () => setTool('units'))}
+              {command('stats', 'Statistiques', () => setTool('stats'))}
+              {command('graph', 'Graphique', () => setTool('graph'))}
             </>)}
             {group('Structures', <>
-              {command('🏗', 'Poutre', () => setTool('beam'))}
-              {command('🌉', 'Hyperstatique', () => setTool('continuous'))}
-              {command('🔺', 'Treillis', () => setTool('truss'))}
-              {command('▭', 'Sections', () => setTool('section'))}
+              {command('beam', 'Poutre', () => setTool('beam'))}
+              {command('continu', 'Hyperstatique', () => setTool('continuous'))}
+              {command('truss', 'Treillis', () => setTool('truss'))}
+              {command('section', 'Sections', () => setTool('section'))}
             </>)}
           </>
         )}
@@ -885,9 +891,10 @@ export default function App() {
                 <button aria-label="Zoom avant" title="Zoom avant" onClick={() => canvas.current?.zoom(1.25)}>+</button>
               </>)}
               {group('Instruments', <>
-                <button title="Règle" aria-label="Règle" aria-pressed={settings.ruler} onClick={() => set({ ruler: !settings.ruler })}>📏 Règle</button>
-                <button title="Équerre" aria-label="Équerre" aria-pressed={!!settings.square} onClick={() => set({ square: !settings.square })}>📐 Équerre</button>
-                <button title="Rapporteur" aria-label="Rapporteur" aria-pressed={!!settings.protractor} onClick={() => set({ protractor: !settings.protractor })}>◗ Rapporteur</button>
+                <button aria-pressed={settings.marks !== false} onClick={() => set({ marks: settings.marks === false })}>Bords gradués (cm)</button>
+                <button title="Règle" aria-label="Règle" aria-pressed={settings.ruler} onClick={() => set({ ruler: !settings.ruler })}><Icon name="regle" />Règle</button>
+                <button title="Équerre" aria-label="Équerre" aria-pressed={!!settings.square} onClick={() => set({ square: !settings.square })}><Icon name="square" />Équerre</button>
+                <button title="Rapporteur" aria-label="Rapporteur" aria-pressed={!!settings.protractor} onClick={() => set({ protractor: !settings.protractor })}><Icon name="protractor" />Rapporteur</button>
                                               </>)}
             </>}
                       </>
@@ -895,7 +902,7 @@ export default function App() {
         {ribbon === 'options' && (
           <>
             <div data-stay className="contents">{group('Fond de « Mes notes »', <>
-              {command('🏞', homeWallpaper ? 'Changer l’image' : 'Image de fond', () => wallpaperInput.current!.click())}
+              {command('photo', homeWallpaper ? 'Changer l’image' : 'Image de fond', () => wallpaperInput.current!.click())}
               {homeWallpaper && <>
                 <div className="wallpaper-settings">
                   <label>Intensité
@@ -905,9 +912,9 @@ export default function App() {
                 <button onClick={() => setHomeWallpaper(null)}>Retirer le fond</button>
               </>}
             </>)}</div>
-            {group('Page', command('▦', 'Modèle de page', () => (page.pdf || page.bg || page.sheet ? setNotice('Le format d’une page importée ne se change pas.') : setDialog({ kind: 'paper' }))))}
+            {group('Page', command('paper', 'Modèle de page', () => (page.pdf || page.bg || page.sheet ? setNotice('Le format d’une page importée ne se change pas.') : setDialog({ kind: 'paper' }))))}
             <div data-stay className="contents">{group('Thème', <>
-              {command(dark ? '☀️' : '🌙', dark ? 'Mode clair' : 'Mode sombre', () => setDark(!dark))}
+              {command(dark ? 'sun' : 'moon', dark ? 'Mode clair' : 'Mode sombre', () => setDark(!dark))}
               {THEMES.map(([id, name, back, accent]) => <button key={id} className="theme-swatch" aria-label={`Thème ${name}`} title={name} aria-pressed={dark && palette === id} style={{ background: `linear-gradient(135deg, ${back} 55%, ${accent} 55%)` }} onClick={() => { setPalette(id); setDark(true) }} />)}
               {dark && <button aria-pressed={darkPaper} title="Affiche la feuille en sombre ; l’impression et les PDF restent clairs" onClick={() => setDarkPaper(!darkPaper)}>Feuille sombre</button>}
             </>)}</div>
@@ -916,7 +923,7 @@ export default function App() {
               <button title="Désactivé : le doigt déplace la page, seul le stylet écrit" aria-pressed={settings.finger} onClick={() => set({ finger: !settings.finger })}>Dessin au doigt</button>
             </>)}
             <div data-stay className="contents">{group('Démarrage', <button aria-pressed={homeAtStart} onClick={() => setHomeAtStart(!homeAtStart)}>Ouvrir sur « Mes notes »</button>)}</div>
-            {group('Aide', command('🩺', 'Diagnostic S Pen', () => setDiag(!diag)))}
+            {group('Aide', command('pulse', 'Diagnostic S Pen', () => setDiag(!diag)))}
           </>
         )}
       </nav>
@@ -953,7 +960,8 @@ export default function App() {
             onOpen={(id) => { open(id); setHome(false) }}
             onNew={(folderId) => addNotebook(folderId, () => setHome(false))}
             onImport={(folderId) => pickFiles(folderId)}
-            onFavorite={(n) => patchNotebook(n.id, { favorite: !n.favorite })} />
+            onFavorite={(n) => patchNotebook(n.id, { favorite: !n.favorite })}
+            backup={backupAge(backedUp)} onBackup={exportBackup} />
         )}
         {side && !(home && tab === 'books') && (
           <aside>
@@ -1076,6 +1084,8 @@ export default function App() {
       </div>
 
       <footer hidden={home}>
+        <span className="cell"><u>Dossier</u>{lib.folders.find((f) => f.id === notebook.folderId)?.name ?? '—'}</span>
+        <span className="cell"><u>Cahier</u>{notebook.name}</span>
         <button aria-label="Page précédente" disabled={index === 0} onClick={() => open(notebook.pageIds[index - 1])}>‹</button>
         <button aria-label="Voir toutes les pages" title="Toutes les pages" aria-pressed={pagesOpen && !side} onClick={() => { setPagesOpen(!(pagesOpen && !side)); setSide(false) }}>▤</button>
         <span data-testid="pageno">Page {index + 1} / {notebook.pageIds.length}</span>
