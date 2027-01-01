@@ -8,6 +8,8 @@ export interface MergePart { key: string; name: string; pages: Page[] }
 
 interface Props {
   notebooks: { id: string; name: string; pages: Page[] }[]
+  /** Cahiers déjà choisis, dans l'ordre de sélection. */
+  start?: string[]
   onCancel(): void
   onAssemble(name: string, parts: MergePart[]): Promise<void>
 }
@@ -43,8 +45,8 @@ function Viewer({ part, onClose }: { part: MergePart; onClose(): void }) {
   )
 }
 
-export function MergeDialog({ notebooks, onCancel, onAssemble }: Props) {
-  const [parts, setParts] = useState<MergePart[]>([])
+export function MergeDialog({ notebooks, start = [], onCancel, onAssemble }: Props) {
+  const [parts, setParts] = useState<MergePart[]>(() => start.flatMap((id) => notebooks.find((n) => n.id === id) ?? []).map((n) => ({ key: uid(), name: n.name, pages: n.pages })))
   const [name, setName] = useState('Document combiné')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')

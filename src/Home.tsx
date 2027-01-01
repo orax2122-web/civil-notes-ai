@@ -91,10 +91,37 @@ interface Props { library: Library; beside: boolean; onOpen(pageId: string): voi
   onRename(n: Notebook): void; onDelete(n: Notebook): void; onFolder(n: Notebook, folderId: string | null): void
   /** Nouvel ordre choisi à la main : les identifiants des cahiers. */
   onReorder(ids: string[]): void
+  /** Documents choisis par appui long. */
+  onFile(ids: string[], folderId: string | null): void; onTrash(ids: string[]): void; onCombine(ids: string[]): void
   /** Âge de la dernière copie de secours, et de quoi en faire une. */
   backup: string; onBackup(): void }
 
-export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onClose, wallpaper, onRename, onDelete, onFolder, onReorder, trash, onRestore, onPurge, onSettings, onNewFolder, onRenameFolder, onDeleteFolder, backup, onBackup }: Props) {
+export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onClose, wallpaper, onRename, onDelete, onFolder, onReorder, trash, onRestore, onPurge, onSettings, onNewFolder, onRenameFolder, onDeleteFolder, backup, onBackup, onFile, onTrash, onCombine }: Props) {
+  // Sélection par appui long, comme dans les Fichiers d'Android ; rien de choisi = pas de sélection.
+  const [marked, setMarked] = useState<string[]>([])
+  const [placing, setPlacing] = useState(false)
+  const press = useRef<{ timer: number; x: number; y: number; done: boolean } | null>(null)
+  const toggle = (id: string) => setMarked((old) => (old.includes(id) ? old.filter((x) => x !== id) : [...old, id]))
+  const release = () => { if (press.current) clearTimeout(press.current.timer) }
+  const holding = (id: string) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      release()
+      const p = { timer: 0, x: e.clientX, y: e.clientY, done: false }
+      p.timer = window.setTimeout(() => { p.done = true; setMarked((old) => (old.includes(id) ? old : [...old, id])); navigator.vibrate?.(30) }, 500)
+      press.current = p
+    },
+    onPointerMove: (e: React.PointerEvent) => { if (press.current && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 12) release() },
+    onPointerUp: release, onPointerCancel: release, onPointerLeave: release,
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    // Le toucher qui termine l'appui long n'ouvre pas le document ; ensuite, toucher coche ou décoche.
+    onClickCapture: (e: React.MouseEvent) => {
+      const held = press.current?.done
+      press.current = null
+      if (!held && !marked.length) return
+      e.preventDefault(); e.stopPropagation()
+      if (!held) toggle(id)
+    },
+  })
   const backdrop = useBackdrop(wallpaper)
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>(() => (localStorage.getItem('cn:sort') as Sort) || 'date')
@@ -123,7 +150,7 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   const title = view === 'all' ? 'Toutes mes notes' : view === 'fav' ? 'Favoris' : view === 'trash' ? 'Corbeille' : folderLabel(library.folders, library.folders.find((f) => f.id === view)!)
   function show(v: View, remember = true) {
     if (remember && v !== view) setPast([...past, view])
-    setView(v); setMoving(false); setQuery(''); if (innerWidth <= 900) side.setOpen(false)
+    setView(v); setMoving(false); setMarked([]); setQuery(''); if (innerWidth <= 900) side.setOpen(false)
     screen.current?.scrollTo({ top: 0 })
   }
   const back = () => { setPast(past.slice(0, -1)); show(past[past.length - 1] ?? 'all', false) }
@@ -215,8 +242,8 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
   )
 
   const card = (n: (typeof all)[number]) => (
-    <div className="note-card" key={n.notebook.id}>
-      <button className="open" onClick={() => onOpen(n.page.id)}>
+    <div className={marked.includes(n.notebook.id) ? 'note-card holdable marked' : 'note-card holdable'} key={n.notebook.id} {...holding(n.notebook.id)}>
+      <button className="open" aria-pressed={marked.length ? marked.includes(n.notebook.id) : undefined} onClick={() => onOpen(n.page.id)}>
         <Thumb page={n.cover} />
         <b>{n.notebook.name}</b>
         <small>{when(n.at)} · {n.count} page{n.count > 1 ? 's' : ''}{folderName(n.notebook.folderId) ? ` · 📁 ${folderName(n.notebook.folderId)}` : ''}</small>
@@ -259,6 +286,19 @@ export function Home({ library, beside, onOpen, onNew, onImport, onFavorite, onC
           <button className="primary" onClick={stopMoving}>Terminé</button>
         </div>
       )}
+      {marked.length > 0 && (
+        <div className="moving-bar selection-bar" role="toolbar" aria-label="Documents sélectionnés">
+          <span role="status">{marked.length} sélectionné{marked.length > 1 ? 's' : ''}</span>
+          <div className="sci-row">
+            <button className="primary" onClick={() => setPlacing(true)}>📁 Déplacer</button>
+            <button disabled={marked.length < 2} onClick={() => { onCombine(marked); setMarked([]) }}>📚 Combiner</button>
+            <button className="danger" onClick={() => { onTrash(marked); setMarked([]) }}>🗑 Corbeille</button>
+            <button onClick={() => setMarked(listed.map((n) => n.notebook.id))}>Tout sélectionner</button>
+            <button onClick={() => setMarked([])}>Annuler</button>
+          </div>
+        </div>
+      )}
+      {placing && <FolderPicker folders={library.folders} start={folder?.id ?? null} verb="Déplacer ici" onCancel={() => setPlacing(false)} onPick={(id) => { onFile(marked, id); setPlacing(false); setMarked([]) }} />}
       <div className={folder ? (big ? 'explorer big' : 'explorer') : undefined} key={folder?.id ?? 'liste'}>
       {folder && (
         <nav className="explorer-bar" aria-label="Fenêtre du dossier">

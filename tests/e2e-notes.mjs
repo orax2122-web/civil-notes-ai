@@ -81,6 +81,32 @@ await page.locator('.recording').getByRole('button', { name: 'Supprimer' }).clic
 await page.getByText('Aucun enregistrement.').waitFor()
 await click('OK')
 
+// Appui long : sélection de plusieurs documents, puis déplacement et combinaison.
+{
+  await page.reload()
+  await page.getByTestId('canvas').waitFor()
+  if (!(await page.getByTestId('home').count())) await click('Mes notes')
+  const home = page.getByTestId('home')
+  await home.waitFor()
+  const cards = home.locator('.note-card.holdable')
+  while (await cards.count() < 3) { await home.getByRole('button', { name: '＋ Nouvelle note' }).click(); await page.getByRole('textbox').last().fill('Essai ' + await cards.count()); await page.keyboard.press('Enter'); await page.waitForTimeout(400); await click('Mes notes'); await home.waitFor() }
+  const hold = async (i) => { const b = await cards.nth(i).locator('.thumb').boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up() }
+  await hold(0)
+  const bar = home.getByRole('toolbar', { name: 'Documents sélectionnés' })
+  await bar.getByText('1 sélectionné').waitFor()
+  await cards.nth(1).locator('.open').click()
+  await bar.getByText('2 sélectionnés').waitFor()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/selection.png` })
+  await bar.getByRole('button', { name: '📚 Combiner' }).click()
+  const merge = page.getByRole('dialog', { name: 'Combiner des cahiers' })
+  assert.equal(await merge.locator('ol li').count(), 2, 'les documents choisis sont prêts à classer')
+  await merge.getByRole('button', { name: 'Annuler' }).click()
+  await hold(0)
+  await bar.getByRole('button', { name: '📁 Déplacer' }).click()
+  await page.getByRole('dialog', { name: 'Choisir un dossier' }).getByRole('button', { name: 'Hors de tout dossier' }).click()
+  await page.getByText('1 document(s) déplacé(s).').waitFor()
+  assert.equal(await bar.count(), 0)
+}
 assert.deepEqual(errors, [])
 console.log('E2E prise de notes : OK')
 await browser.close(); server.close()

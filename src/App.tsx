@@ -109,6 +109,7 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [diag, setDiag] = useState(false)
   const [merging, setMerging] = useState(false)
+  const [mergeStart, setMergeStart] = useState<string[]>([])
   // Modification d'un fichier importé : fenêtre du texte, ou passage encadré à remplacer.
   const [retouch, setRetouch] = useState(false)
   const [correction, setCorrection] = useState<Area | null>(null)
@@ -368,6 +369,10 @@ export default function App() {
   function deleteNotebook(n: Notebook) {
     if (lib!.notebooks.length === 1) return setNotice('Impossible de supprimer le dernier cahier.')
     setDialog({ kind: 'confirm', title: `Mettre « ${n.name} » et ses ${n.pageIds.length} page(s) à la corbeille ?`, ok: () => patchNotebook(n.id, { deletedAt: Date.now() }) })
+  }
+  function trashMany(ids: string[]) {
+    if (lib!.notebooks.length <= ids.length) return setNotice('Gardez au moins un cahier.')
+    setDialog({ kind: 'confirm', title: `Mettre ${ids.length} document(s) à la corbeille ?`, ok: () => ids.forEach((id) => patchNotebook(id, { deletedAt: Date.now() })) })
   }
   function deleteFolder(f: Folder) {
     setDialog({ kind: 'confirm', title: `Supprimer le dossier « ${f.name} » ? Son contenu sera déplacé au niveau supérieur.`, ok: () =>
@@ -1090,6 +1095,9 @@ export default function App() {
             onRenameFolder={(f) => ask('Renommer le dossier', f.name, (name) => patchFolder(f.id, { name }))}
             onRename={(n) => ask('Renommer le cahier', n.name, (name) => patchNotebook(n.id, { name }))}
             onFolder={(n, folderId) => patchNotebook(n.id, { folderId })}
+            onFile={(ids, folderId) => { ids.forEach((id) => patchNotebook(id, { folderId })); setNotice(`${ids.length} document(s) déplacé(s).`) }}
+            onTrash={trashMany}
+            onCombine={(ids) => { setMergeStart(ids); setMerging(true) }}
             onReorder={(ids) => mutate((l) => ({ ...l, notebooks: l.notebooks.map((n) => (ids.includes(n.id) ? { ...n, order: ids.indexOf(n.id) } : n)) }))}
             wallpaper={homeWallpaper} beside={side && tab === 'file'} onClose={() => setHome(false)}
             onOpen={(id) => { open(id); setHome(false) }}
@@ -1105,7 +1113,7 @@ export default function App() {
                 <h2>Créer et ouvrir</h2>
                 <button role="menuitem" onClick={() => addNotebook(null)}>📓 Nouveau cahier</button>
                 <button role="menuitem" onClick={() => pickFiles()}>📥 Importer un fichier…<small>Tous les fichiers — PDF et images à combiner si vous en choisissez plusieurs</small></button>
-                <button role="menuitem" onClick={() => setMerging(true)}>📚 Combiner des cahiers…<small>Réunir des documents déjà dans l’application</small></button>
+                <button role="menuitem" onClick={() => { setMergeStart([]); setMerging(true) }}>📚 Combiner des cahiers…<small>Réunir des documents déjà dans l’application</small></button>
                 <h2>Enregistrer</h2>
                 <p className="saved-info">✓ <b>Vos notes s’enregistrent toutes seules</b> dans l’application, sur cette tablette. Vous n’avez rien à faire.</p>
                 <button role="menuitem" onClick={() => setDialog({ kind: 'saveas' })}>📄 Enregistrer sous…<small>Créer un PDF, une image ou une copie</small></button>
@@ -1291,7 +1299,7 @@ export default function App() {
           onImport={(files, folderId, combine) => { setIncoming(null); setHome(false); if (combine) importCombined(files, folderId, combine); else importOffice(files, folderId) }} />
       )}
       {merging && (
-        <MergeDialog onCancel={() => setMerging(false)} onAssemble={assemble}
+        <MergeDialog start={mergeStart} onCancel={() => setMerging(false)} onAssemble={assemble}
           notebooks={lib.notebooks.filter((n) => !lib.pages.some((p) => p.notebookId === n.id && p.sheet)).map((n) => ({ id: n.id, name: n.name, pages: n.pageIds.flatMap((id) => lib.pages.find((p) => p.id === id) ?? []) }))} />
       )}
       {dialog && (
