@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { fileSize, isText } from './anyfile'
 import { pdfPreview, readPdf } from './assets'
 import { FolderPicker, folderTrail } from './FolderPicker'
+import { Grip, moveTo } from './reorder'
 import { uid, type Folder } from './model'
 
 interface Item { key: string; file: File; kind: 'pdf' | 'image' | 'other'; cover: string; pages: number; note: string }
@@ -95,6 +96,8 @@ export function ImportWindow({ files, folders, folder, onCancel, onImport }: Pro
     ;[next[a], next[b]] = [next[b], next[a]]
     return next
   })
+  const drag = (from: string, to: string) => setItems((old) => moveTo(old, old.find((i) => i.key === from)!, old.find((i) => i.key === to)!))
+  const byName = () => setItems((old) => [...old].sort((a, b) => a.file.name.localeCompare(b.file.name, 'fr', { numeric: true })))
   return (
     <div className="overlay">
       <div className="dialog merge" role="dialog" aria-modal="true" aria-label="Importer des documents">
@@ -109,16 +112,21 @@ export function ImportWindow({ files, folders, folder, onCancel, onImport }: Pro
           <label className="combined-name">Nom du document<input aria-label="Nom du document combiné" value={name} onChange={(e) => setName(e.target.value)} /></label>
           {joinable.length < kept.length && <p>Les autres fichiers seront importés à part.</p>}
         </>}
+        {kept.length > 1 && <div className="order-bar">
+          <span>Ordre : faites glisser <b>⠿</b> ou touchez les flèches.</span>
+          <button onClick={byName}>Trier par nom (1, 2, 3…)</button>
+        </div>}
         <ol className="merge-grid">
           {kept.map((i, at) => (
-            <li key={i.key}>
+            <li key={i.key} data-key={i.key}>
+              {kept.length > 1 && <Grip id={i.key} name={i.file.name} onMove={drag} />}
               <button className="merge-cover" aria-label={`Voir ${i.file.name}`} disabled={!i.cover} onClick={() => setViewing(i)}>
                 {i.cover ? <img src={i.cover} alt="" /> : <span aria-hidden="true">{ICONS[extension(i.file.name)] ?? '📄'}</span>}
               </button>
-              <b>{i.file.name}</b>
+              <b>{kept.length > 1 ? `${at + 1}. ` : ''}{i.file.name}</b>
               <small>{[i.pages ? `${i.pages} page${i.pages > 1 ? 's' : ''}` : '', fileSize(i.file.size), i.note].filter(Boolean).join(' · ')}</small>
               <div>
-                {together && <>
+                {kept.length > 1 && <>
                   <button aria-label={`Avancer ${i.file.name}`} disabled={!at} onClick={() => shift(i.key, -1)}>←</button>
                   <button aria-label={`Reculer ${i.file.name}`} disabled={at === kept.length - 1} onClick={() => shift(i.key, 1)}>→</button>
                 </>}

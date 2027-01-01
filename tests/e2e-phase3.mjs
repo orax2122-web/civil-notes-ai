@@ -195,6 +195,21 @@ await load('vieux.xls', Buffer.from('x')); await page.getByText('Ancien format .
   await page.getByText('Passage corrigé', { exact: false }).waitFor()
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/corrige.png` })
 }
+// Classer avant de combiner : tri par nom, puis glisser.
+{
+  const png = Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 50; c.getContext('2d').fillRect(0, 0, 25, 25); return c.toDataURL().split(',')[1] }), 'base64')
+  await page.getByTestId('office-input').setInputFiles(['10.png', '2.png', '1.png'].map((name) => ({ name, mimeType: 'image/png', buffer: png })))
+  const win = page.getByRole('dialog', { name: 'Importer des documents' })
+  const order = async () => (await win.locator('li > b').allInnerTexts()).join(' ')
+  await win.getByRole('button', { name: 'Trier par nom' }).click()
+  assert.equal(await order(), '1. 1.png 2. 2.png 3. 10.png')
+  const from = await win.getByRole('button', { name: 'Glisser 10.png' }).boundingBox(), to = await win.getByRole('button', { name: 'Glisser 1.png', exact: true }).boundingBox()
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await page.mouse.down()
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 }); await page.mouse.up()
+  assert.equal(await order(), '1. 10.png 2. 1.png 3. 2.png', 'glisser change l’ordre')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ordre.png` })
+  await win.getByRole('button', { name: 'Annuler' }).click()
+}
 await load('consignes.txt', Buffer.from('Rendre le devoir lundi.\n'.repeat(80))); await page.getByText('consignes.txt importé : 2 page(s)', { exact: false }).waitFor()
 await load('plan.dwg', Buffer.from('AC1032 plan')); await page.getByText('plan.dwg rangé', { exact: false }).waitFor()
 {

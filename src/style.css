@@ -531,3 +531,11 @@ footer u, .title-block u { text-decoration:none; text-transform:uppercase; font-
 .passages { overflow-y:auto; min-height:120px; flex:1; }
 .passages h3 { margin:10px 0 4px; font-size:12px; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); }
 .passages textarea { width:100%; resize:vertical; margin-bottom:4px; }
+
+/* Classer les documents à combiner */
+.merge-grid li .grip { width:100%; min-height:40px; touch-action:none; cursor:grab; user-select:none; }
+.merge-grid li.dragged { outline:3px dashed var(--accent); border-radius:8px; opacity:.75; }
+.order-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; color:var(--muted); }
+.merge .merge-grid .merge-cover { height:min(240px, 26vh); }
+.merge .merge-grid.chosen .merge-cover { height:min(180px, 18vh); }
+.merge .merge-grid.shelf .merge-cover { height:120px; }

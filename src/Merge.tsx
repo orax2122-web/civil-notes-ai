@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { renderPage } from './export'
 import { uid, type Page } from './model'
+import { Grip, moveTo } from './reorder'
 
 export interface MergePart { key: string; name: string; pages: Page[] }
 
@@ -63,7 +64,8 @@ export function MergeDialog({ notebooks, onCancel, onAssemble }: Props) {
         {parts.length > 0 && (
           <ol className="merge-grid chosen">
             {parts.map((p, i) => (
-              <li key={p.key}>
+              <li key={p.key} data-key={p.key}>
+                {parts.length > 1 && <Grip id={p.key} name={p.name} onMove={(from, to) => setParts((old) => moveTo(old, old.find((x) => x.key === from)!, old.find((x) => x.key === to)!))} />}
                 <button className="merge-cover" aria-label={`Voir ${p.name}`} onClick={() => setViewing(p)}><Picture page={p.pages[0]} side={700} /></button>
                 <b>{i + 1}. {p.name}</b>
                 <small>{count(p.pages.length)}</small>
