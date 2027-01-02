@@ -42,13 +42,15 @@ export function turnImage(e: ImageElement): ImageElement {
   return { ...e, x: e.x + (e.w - e.h) / 2, y: e.y + (e.h - e.w) / 2, w: e.h, h: e.w, rotate: ((e.rotate + 90) % 360) as ImageElement['rotate'], crop: { l: b, t: l, r: t, b: r } }
 }
 
-/** Même chose, en gardant l'image entière sur la feuille (`W`, `H`). */
-export function turnImageOnSheet(e: ImageElement, quarters: number, W: number, H: number): ImageElement {
-  let out = e
-  for (let i = 0; i < quarters; i++) out = turnImage(out)
-  const k = Math.min(1, W / out.w, H / out.h), w = out.w * k, h = out.h * k
-  const inside = (v: number, max: number) => Math.max(0, Math.min(v, max))
-  return { ...out, w, h, x: inside(out.x + (out.w - w) / 2, W - w), y: inside(out.y + (out.h - h) / 2, H - h) }
+/**
+ * Tourne l'image de `degrees` autour de son centre. Près d'un angle droit elle s'y cale :
+ * portrait et paysage restent nets sans avoir à viser.
+ */
+export function spinImage(e: ImageElement, degrees: number): ImageElement {
+  const total = (e.tilt ?? 0) + degrees, quarters = Math.round(total / 90), rest = total - quarters * 90
+  let out: ImageElement = { ...e, tilt: Math.abs(rest) < 7 ? undefined : rest }
+  for (let i = ((quarters % 4) + 4) % 4; i > 0; i--) out = turnImage(out)
+  return out
 }
 
 /** Quart de tour vers la droite : le point (x, y) d'une feuille de hauteur H arrive en (H - y, x). */

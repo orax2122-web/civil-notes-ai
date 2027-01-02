@@ -88,6 +88,45 @@ const after = await image()
 assert.equal(after.rotate, (dragged.rotate + 270) % 360, 'deux doigts tournent l’image')
 assert.deepEqual([Math.round(after.w), Math.round(after.h)], [Math.round(dragged.h), Math.round(dragged.w)])
 assert.equal(after.count, 2, 'seulement l’image et le trait du stylet')
+// Un petit geste se voit tout de suite : l'image s'incline, puis se recale droit.
+const tiltBy = async (degrees) => {
+  const e = await image(), [mx, my] = at(e)
+  const two = (t) => [{ x: mx - 40 * Math.cos(t), y: my - 40 * Math.sin(t), id: 5 }, { x: mx + 40 * Math.cos(t), y: my + 40 * Math.sin(t), id: 6 }]
+  await touch('touchStart', [two(0)[0]]); await touch('touchStart', two(0))
+  for (let i = 1; i <= 6; i++) await touch('touchMove', two((i / 6) * degrees * Math.PI / 180))
+  await touch('touchEnd', [])
+  await page.waitForTimeout(700)
+  return image()
+}
+assert.ok(Math.abs((await tiltBy(25)).tilt - 25) < 2, 'un quart de geste incline l’image')
+if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/incline.png` })
+assert.equal((await tiltBy(-22)).tilt, undefined, 'près de la verticale elle se cale')
+
+// Au stylet, sur la page 2 : la poignée dépasse sur la page 1, et doit quand même tourner l'image.
+await page.getByRole('button', { name: 'Fermer', exact: true }).click()
+await page.getByRole('button', { name: 'Page suivante' }).click()
+await page.waitForTimeout(500)
+await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.wheel(0, -200); await page.waitForTimeout(500)
+assert.equal(await page.getByTestId('pageno').textContent(), 'Page 2 / 2')
+await page.getByTestId('image-input').setInputFiles({ name: 'croquis.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+await chosen.waitFor()
+await page.waitForTimeout(800)
+const second = () => page.evaluate(() => new Promise((ok) => {
+  const open = indexedDB.open('civil-notes-ai')
+  open.onsuccess = () => { const q = open.result.transaction('pages').objectStore('pages').getAll(); q.onsuccess = () => ok(q.result.find((p) => p.pdf?.index === 1).elements.find((e) => e.type === 'image')) }
+}))
+const e = await second()
+assert.ok(Math.abs(e.y) < 2, 'image en haut de la page 2')
+const ix = left + (e.x + e.w / 2) * scale, iy = box.y + 212 + (e.h / 2) * scale, hy = box.y + 212 - 36
+await pen('mousePressed', ix, hy, 1)
+for (let i = 1; i <= 8; i++) await pen('mouseMoved', ix + Math.sin((i / 8) * 0.5) * (iy - hy), iy - Math.cos((i / 8) * 0.5) * (iy - hy), 1)
+await pen('mouseReleased', ix + Math.sin(0.5) * (iy - hy), iy - Math.cos(0.5) * (iy - hy), 0)
+await page.waitForTimeout(700)
+const spun = await second()
+assert.ok(spun.tilt > 22 && spun.tilt < 36, `la poignée tourne au stylet (${spun.tilt})`)
+assert.equal(await page.getByTestId('pageno').textContent(), 'Page 2 / 2')
+await page.getByRole('button', { name: 'Fermer', exact: true }).click()
+
 // Une image ouverte avec « Importer » est le fond de sa page : l'appui long la décolle et la déplace.
 await page.getByTestId('office-input').setInputFiles({ name: 'plan.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
 await page.getByRole('dialog', { name: 'Importer des documents' }).getByRole('button', { name: /^Importer \(/ }).click()

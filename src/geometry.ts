@@ -22,6 +22,10 @@ export function inPolygon(p: XY, poly: XY[]) {
 /** Contour d'un élément sous forme de points (pour la sélection et la gomme). */
 export function outline(e: Element): XY[] {
   if (e.type === 'stroke') return e.pts.map((p) => [p[0], p[1]])
+  if (e.type === 'image' && e.tilt) {
+    const cx = e.x + e.w / 2, cy = e.y + e.h / 2, a = (e.tilt * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a)
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([i, j]) => [cx + (i * e.w * cos - j * e.h * sin) / 2, cy + (i * e.w * sin + j * e.h * cos) / 2] as XY)
+  }
   if (e.type === 'image' || e.type === 'note') return [[e.x, e.y], [e.x + e.w, e.y], [e.x + e.w, e.y + e.h], [e.x, e.y + e.h], [e.x, e.y]]
   if (e.type === 'comment') return [[e.x, e.y], [e.x + e.size, e.y], [e.x + e.size, e.y + e.size], [e.x, e.y + e.size], [e.x, e.y]]
   if (e.type === 'text') {

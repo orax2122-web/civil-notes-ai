@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PAPER, MM, newPage, type Element, type Page } from '../src/model'
-import { turnImageOnSheet, orientDocument, orientationOf, setOrientation, turnPage } from '../src/orient'
+import { spinImage, orientDocument, orientationOf, setOrientation, turnPage } from '../src/orient'
 
 const ink: Element = { id: 'a', type: 'stroke', tool: 'ball', color: '#000', size: 2, pts: [[10, 20, 0.5], [110, 220, 0.5]] }
 const doc: Page = { ...newPage('n', DEFAULT_PAPER), pdf: { asset: 'x', index: 0, text: '' }, elements: [ink] }
@@ -43,10 +43,13 @@ describe('portrait et paysage', () => {
     expect(old.frame!.w).toBeCloseTo(H)
     pts(old).forEach((v, i) => expect(v).toBeCloseTo(pts(wide)[i]))
   })
-  it('tourne une image sur place sans la faire sortir de la feuille', () => {
+  it('tourne une image librement et la cale près d’un angle droit', () => {
     const img = { id: 'i', type: 'image' as const, color: '', size: 0, asset: 'a', x: 100, y: 10, w: 400, h: 100, rotate: 0 as const, crop: { l: 0.1, t: 0, r: 0, b: 0 }, brightness: 1 }
-    const up = turnImageOnSheet(img, 1, 800, 1000)
-    expect(up).toMatchObject({ w: 100, h: 400, x: 250, y: 0, rotate: 90, crop: { t: 0.1 } })
-    expect(turnImageOnSheet(up, 3, 800, 1000)).toMatchObject({ w: 400, h: 100, rotate: 0, crop: { l: 0.1 } })
+    expect(spinImage(img, 20)).toMatchObject({ tilt: 20, w: 400, rotate: 0 })
+    const up = spinImage(img, 86)
+    expect(up).toMatchObject({ w: 100, h: 400, x: 250, y: -140, rotate: 90, crop: { t: 0.1 } })
+    expect(up.tilt).toBeUndefined()
+    expect(spinImage(spinImage(img, 30), -27).tilt).toBeUndefined()
+    expect(spinImage(img, -100)).toMatchObject({ rotate: 270, tilt: -10 })
   })
 })

@@ -20,6 +20,8 @@ export interface ImageElement {
   /** Fichier original, jamais modifié : les retouches sont des réglages. */
   asset: string
   rotate: 0 | 90 | 180 | 270
+  /** Inclinaison libre en degrés, autour du centre, en plus des quarts de tour. */
+  tilt?: number
   /** Part retirée de chaque côté (0 à 0,9), après rotation. */
   crop: { l: number; t: number; r: number; b: number }
   brightness: number

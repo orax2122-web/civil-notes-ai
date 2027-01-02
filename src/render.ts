@@ -172,6 +172,10 @@ export function drawElements(c: CanvasRenderingContext2D, els: Element[]) {
 /** Photo avec ses retouches : rotation, puis recadrage, puis luminosité. */
 export function drawImage(c: CanvasRenderingContext2D, e: ImageElement, img: CanvasImageSource & { width: number; height: number } | null) {
   c.save()
+  if (e.tilt) {
+    const cx = e.x + e.w / 2, cy = e.y + e.h / 2
+    c.translate(cx, cy); c.rotate((e.tilt * Math.PI) / 180); c.translate(-cx, -cy)
+  }
   if (!img) {
     c.fillStyle = '#e2e8f0'; c.fillRect(e.x, e.y, e.w, e.h)
     c.restore(); return

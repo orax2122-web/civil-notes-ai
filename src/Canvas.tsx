@@ -3,11 +3,11 @@ import { flushSync } from 'react-dom'
 import { clampView, pageAt, stackLayout, visible } from './stack'
 import { useLayoutEffect, forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { MM, uid, type ImageElement, type Element, type Page, type PenTool, type Pt } from './model'
-import { bounds, dist, hits, lassoSelect, recognize, transform, cutStroke, type Ruler, type XY } from './geometry'
+import { inPolygon, outline, bounds, dist, hits, lassoSelect, recognize, transform, cutStroke, type Ruler, type XY } from './geometry'
 import { changedArea, elementBox, overlaps, type Box } from './paint'
 import { arcPoints, drawCompass, grabCompass, openCompass, turned, type CompassPart, type CompassPose } from './compass'
 import { clear, drawInstrument, grab, settle, protractor, ruler, snapper, square, turn, SQUARE, type Instrument, type Kind } from './instruments'
-import { frameOf, liftable, turnImageOnSheet } from './orient'
+import { frameOf, liftable, spinImage } from './orient'
 import { drawBackground, drawElement, drawElements, drawPaper } from './render'
 import { wantPdf, imageFor, onAssetReady, pdfBackground } from './assets'
 
@@ -514,7 +514,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     halt()
     // Écrire sur une autre page visible la rend d'abord courante.
     const scrolls = st.tool === 'hand' || ev.button === 1 || (ev.pointerType === 'touch' && !st.finger)
-    if (continuous() && !scrolls && !action.current && !(ev.pointerType === 'touch' && (touches.current.size > 0 || Date.now() - penAt.current < 600))) {
+    if (continuous() && !scrolls && !action.current && !onPicture(world(s)) && !(ev.pointerType === 'touch' && (touches.current.size > 0 || Date.now() - penAt.current < 600))) {
       const all = sheets(), y = world(s)[1], i = pageAt(all, y)
       if (i !== anchor() && y >= all[i].top && y <= all[i].top + all[i].height) switchTo(i)
     }
@@ -559,7 +559,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
     // La poignée de rotation de l'image choisie.
     const picture = st.tool === 'lasso' ? chosenImage(P.current.page.elements) : undefined
-    if (picture && dist(w, turnHandle(bounds([picture])!)) < 26 / view.current.s) {
+    if (picture && dist(w, turnHandle(bounds([picture])!)) < 34 / view.current.s) {
       preview.current = P.current.page.elements
       return start({ k: 'turn', image: picture, from: Math.atan2(w[1] - picture.y - picture.h / 2, w[0] - picture.x - picture.w / 2), base: preview.current })
     }
@@ -641,7 +641,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       touches.current.set(ev.pointerId, screen(ev))
       if (twist.current) {
         const t = twist.current
-        if (touches.current.size === 2) { turned90(t.base, t.image, angleOf([...touches.current.values()]) - t.from); drawBase() }
+        if (touches.current.size === 2) { spin(t.base, t.image, angleOf([...touches.current.values()]) - t.from); drawBase() }
         return
       }
       if (touches.current.size === 2) {
@@ -684,7 +684,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         confine(); follow(s)
       } else if (a.k === 'turn') {
         const i = a.image
-        turned90(a.base, i, Math.atan2(w[1] - i.y - i.h / 2, w[0] - i.x - i.w / 2) - a.from)
+        spin(a.base, i, Math.atan2(w[1] - i.y - i.h / 2, w[0] - i.x - i.w / 2) - a.from)
       } else if (a.k === 'ruler') {
         // La position voulue suit le stylet ; la position réelle s'arrête contre les autres instruments.
         if (a.rotate) turn({ ...a.tool, pose: a.want }, w)
@@ -729,7 +729,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   }
 
   /** Image située sous le point touché, la plus haute d'abord. */
-  const imageAt = (w: XY) => [...P.current.page.elements].reverse().find((x) => x.type === 'image' && w[0] >= x.x && w[0] <= x.x + x.w && w[1] >= x.y && w[1] <= x.y + x.h)
+  const imageAt = (w: XY) => [...P.current.page.elements].reverse().find((x) => x.type === 'image' && inPolygon(w, outline(x)))
 
   /** L'image sous le doigt, y compris sur une page voisine en défilement continu (qui devient alors courante). */
   function imageUnder(at: XY, take: boolean): ImageElement | null {
@@ -738,7 +738,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const all = sheets(), i = pageAt(all, p[1])
       if (i !== anchor() && p[1] >= all[i].top && p[1] <= all[i].top + all[i].height) {
         const q: XY = [p[0] - all[i].left, p[1] - all[i].top]
-        const there = [...P.current.stack[i].elements].reverse().find((x): x is ImageElement => x.type === 'image' && q[0] >= x.x && q[0] <= x.x + x.w && q[1] >= x.y && q[1] <= x.y + x.h)
+        const there = [...P.current.stack[i].elements].reverse().find((x): x is ImageElement => x.type === 'image' && inPolygon(q, outline(x)))
         if (!there || !take) return there ?? null
         switchTo(i)
       }
@@ -778,6 +778,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     return [b.x + b.w / 2, (y - v.y) / v.s]
   }
+  /** Sur l'image choisie ou sa poignée : le geste est pour elle, même si la poignée dépasse sur la page voisine. */
+  function onPicture(w: XY) {
+    const picture = P.current.settings.tool === 'lasso' ? chosenImage(P.current.page.elements) : undefined
+    if (!picture) return false
+    const b = bounds([picture])!
+    return dist(w, turnHandle(b)) < 34 / view.current.s || (w[0] >= b.x - 8 && w[0] <= b.x + b.w + 14 && w[1] >= b.y - 8 && w[1] <= b.y + b.h + 14)
+  }
   function release() {
     if (press.current) clearTimeout(press.current.timer)
     press.current = null
@@ -802,11 +809,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     drawBase()
   }
   const angleOf = (p: XY[]) => Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0])
-  /** Quarts de tour vers la droite correspondant à un angle : l'image s'arrête droite. */
-  const quartersOf = (angle: number) => ((Math.round(angle / (Math.PI / 2)) % 4) + 4) % 4
-  function turned90(base: Element[], image: ImageElement, angle: number) {
-    const paper = P.current.page.paper, q = quartersOf(angle)
-    preview.current = q ? base.map((x) => (x.id === image.id ? turnImageOnSheet(image, q, paper.width * MM, paper.height * MM) : x)) : base
+  /** L'image suit le geste (`angle` en radians depuis son début). */
+  function spin(base: Element[], image: ImageElement, angle: number) {
+    const turnedBy = Math.atan2(Math.sin(angle), Math.cos(angle)) * (180 / Math.PI)
+    preview.current = base.map((x) => (x.id === image.id ? spinImage(image, turnedBy) : x))
   }
 
   function up(e: React.PointerEvent) {
