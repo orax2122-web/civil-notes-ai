@@ -1,6 +1,6 @@
 /** Portrait ou paysage, page par page. Le fichier d'origine n'est jamais modifié : on change seulement sa place sur la feuille. */
 import { bounds, transform } from './geometry'
-import { MM, type Element, type Page } from './model'
+import { MM, type Element, type ImageElement, type Page } from './model'
 
 type Frame = NonNullable<Page['frame']>
 export type Orientation = 'portrait' | 'paysage'
@@ -36,16 +36,28 @@ export function setOrientation(page: Page, to: Orientation): Page {
   }
 }
 
+/** Une image tourne d'un quart de tour vers la droite autour de son centre. */
+export function turnImage(e: ImageElement): ImageElement {
+  const { l, t, r, b } = e.crop
+  return { ...e, x: e.x + (e.w - e.h) / 2, y: e.y + (e.h - e.w) / 2, w: e.h, h: e.w, rotate: ((e.rotate + 90) % 360) as ImageElement['rotate'], crop: { l: b, t: l, r: t, b: r } }
+}
+
+/** Même chose, en gardant l'image entière sur la feuille (`W`, `H`). */
+export function turnImageOnSheet(e: ImageElement, quarters: number, W: number, H: number): ImageElement {
+  let out = e
+  for (let i = 0; i < quarters; i++) out = turnImage(out)
+  const k = Math.min(1, W / out.w, H / out.h), w = out.w * k, h = out.h * k
+  const inside = (v: number, max: number) => Math.max(0, Math.min(v, max))
+  return { ...out, w, h, x: inside(out.x + (out.w - w) / 2, W - w), y: inside(out.y + (out.h - h) / 2, H - h) }
+}
+
 /** Quart de tour vers la droite : le point (x, y) d'une feuille de hauteur H arrive en (H - y, x). */
 function turnElement(e: Element, H: number): Element {
   if (e.type === 'stroke') return { ...e, pts: e.pts.map(([x, y, p]) => [H - y, x, p]) }
   if (e.type === 'shape') return { ...e, pts: e.pts.map(([x, y]) => [H - y, x]) }
   if (e.type === 'text' && e.cover) return { ...e, x: H - (e.y + e.cover[1]), y: e.x, cover: [e.cover[1], e.cover[0]] }
   const b = bounds([e])!, cx = b.x + b.w / 2, cy = b.y + b.h / 2
-  if (e.type === 'image') {
-    const { l, t, r, b: under } = e.crop
-    return { ...e, x: H - cy - e.h / 2, y: cx - e.w / 2, w: e.h, h: e.w, rotate: ((e.rotate + 90) % 360) as 0 | 90 | 180 | 270, crop: { l: under, t: l, r: t, b: r } }
-  }
+  if (e.type === 'image') return { ...turnImage(e), x: H - cy - e.h / 2, y: cx - e.w / 2 }
   // Texte, note et commentaire restent lisibles : seul leur emplacement tourne.
   return transform(e, H - cy - cx, cx - cy)
 }

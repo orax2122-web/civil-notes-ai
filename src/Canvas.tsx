@@ -2,19 +2,20 @@ import { flipDirection } from './flip'
 import { flushSync } from 'react-dom'
 import { clampView, pageAt, stackLayout, visible } from './stack'
 import { useLayoutEffect, forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { MM, uid, type Element, type Page, type PenTool, type Pt } from './model'
+import { MM, uid, type ImageElement, type Element, type Page, type PenTool, type Pt } from './model'
 import { bounds, dist, hits, lassoSelect, recognize, transform, cutStroke, type Ruler, type XY } from './geometry'
 import { changedArea, elementBox, overlaps, type Box } from './paint'
 import { arcPoints, drawCompass, grabCompass, openCompass, turned, type CompassPart, type CompassPose } from './compass'
 import { clear, drawInstrument, grab, settle, protractor, ruler, snapper, square, turn, SQUARE, type Instrument, type Kind } from './instruments'
+import { turnImageOnSheet } from './orient'
 import { drawBackground, drawElement, drawElements, drawPaper } from './render'
 import { wantPdf, imageFor, onAssetReady, pdfBackground } from './assets'
 
 export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand' | 'capture'
 export interface Area { x: number; y: number; w: number; h: number }
 export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean; wholeStroke?: boolean; compass?: boolean; marks?: boolean /* bords gradués, affichés sauf refus */ }
-export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[]; addNote(color: string): void; copy(): Element[]; paste(els: Element[]): void }
-interface Props { /** Rang de la page dans son cahier. */ index: number; /** Toutes les pages du cahier. */ stack: Page[]; /** Le défilement continu a amené une autre page au milieu de l'écran. */ onScrollTo(id: string): void; page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; /** Un trait ou un arc vient d'être tracé avec un instrument. */ onTraced?(id: string): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void }
+export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[]; center(): XY; addNote(color: string): void; copy(): Element[]; paste(els: Element[]): void }
+interface Props { /** Rang de la page dans son cahier. */ index: number; /** Toutes les pages du cahier. */ stack: Page[]; /** Le défilement continu a amené une autre page au milieu de l'écran. */ onScrollTo(id: string): void; page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; /** Un trait ou un arc vient d'être tracé avec un instrument. */ onTraced?(id: string): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void; /** Une image a été touchée : on la prend en main. */ onPick(id: string): void }
 
 type Action =
   | { k: 'draw'; el: Element; hold?: number; rest?: XY; snapped?: { stroke: Extract<Element, { type: 'stroke' }>; at: XY }; edge?: (q: XY) => XY }
@@ -23,6 +24,7 @@ type Action =
   | { k: 'capture'; from: XY; to: XY }
   | { k: 'move' | 'scale'; from: XY; base: Element[]; box: { x: number; y: number; w: number; h: number } }
   | { k: 'pan'; last: XY; from: XY }
+  | { k: 'turn'; image: ImageElement; from: number; base: Element[] }
   | { k: 'ruler'; tool: Instrument; last: XY; rotate: boolean; want: Instrument['pose'] }
   | { k: 'compass'; part: CompassPart; last: XY; from: number; sweep: number; el?: Extract<Element, { type: 'stroke' }> }
 
@@ -42,6 +44,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const lastTap = useRef<{ at: XY; t: number } | null>(null)
   const preview = useRef<Element[]>([])
   const twoFingers = useRef<{ from: XY; to: XY; zoom: number } | null>(null)
+  /** Appui long en attente sur une image. */
+  const press = useRef<{ id: number; at: XY; timer: number } | null>(null)
+  /** Rotation à deux doigts d'une image prise en main. */
+  const twist = useRef<{ image: ImageElement; base: Element[]; from: number } | null>(null)
   const poses = useRef<Record<Kind, Ruler>>({ ruler: { x: 300, y: 300, angle: 0 }, square: { x: 200, y: 520, angle: 0 }, protractor: { x: 400, y: 600, angle: 0 } })
   /** Instruments posés sur la feuille, le dernier étant au-dessus. */
   const instruments = (): Instrument[] => {
@@ -189,7 +195,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const { page } = P.current, a = action.current?.a
     const bg = page.bg ? imageFor(page.bg.asset) : null
     const pdf = page.pdf ? pdfBackground(page.pdf.asset, page.pdf.index) : null
-    let els = a?.k === 'erase' || a?.k === 'move' || a?.k === 'scale' ? (a.k === 'erase' ? a.els : preview.current) : page.elements
+    let els = a?.k === 'erase' ? a.els : a?.k === 'move' || a?.k === 'scale' || a?.k === 'turn' || twist.current ? preview.current : page.elements
     const hidden = editingRef.current?.id
     // Tout ce qui, en changeant, oblige à repeindre la feuille entière.
     const around: [Page, { top: number; left: number }][] = []
@@ -265,13 +271,21 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       c.setLineDash([6 / v.s, 4 / v.s]); c.strokeStyle = '#2563eb'; c.lineWidth = 1.5 / v.s
       c.beginPath(); a.poly.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke()
     }
-    const els = a?.k === 'move' || a?.k === 'scale' ? preview.current : P.current.page.elements
+    const els = a?.k === 'move' || a?.k === 'scale' || a?.k === 'turn' || twist.current ? preview.current : P.current.page.elements
     const b = bounds(els.filter((e) => sel.current.includes(e.id)))
     if (b) {
       c.setLineDash([6 / v.s, 4 / v.s]); c.strokeStyle = '#2563eb'; c.lineWidth = 1.5 / v.s
       c.strokeRect(b.x - 6, b.y - 6, b.w + 12, b.h + 12)
       c.setLineDash([]); c.fillStyle = '#2563eb'
       c.beginPath(); c.arc(b.x + b.w + 6, b.y + b.h + 6, 8 / v.s, 0, 7); c.fill()
+      if (chosenImage(els)) {
+        // Poignée de rotation, au-dessus de l'image.
+        const [hx, hy] = turnHandle(b)
+        if (hy < b.y || hy > b.y + b.h) { c.beginPath(); c.moveTo(b.x + b.w / 2, hy < b.y ? b.y - 6 : b.y + b.h + 6); c.lineTo(hx, hy); c.stroke() }
+        c.beginPath(); c.arc(hx, hy, 14 / v.s, 0, 7); c.fill()
+        c.strokeStyle = '#fff'; c.lineWidth = 2 / v.s
+        c.beginPath(); c.arc(hx, hy, 6 / v.s, -0.6, 4.4); c.stroke()
+      }
     }
     for (const tool of instruments()) drawInstrument(c, tool)
     if (a?.k === 'compass' && a.el) drawElement(c, a.el, false)
@@ -311,6 +325,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     },
     select: (ids) => { setSel(ids); drawBase() },
     selected: () => sel.current,
+    center: () => world([wrap.current!.clientWidth / 2, wrap.current!.clientHeight / 2]),
     copy: () => P.current.page.elements.filter((e) => sel.current.includes(e.id)),
     paste: (els) => {
       // Décalé seulement si l'original est au même endroit sur cette page.
@@ -374,7 +389,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     cancelAnimationFrame(glide.current); glide.current = 0
     action.current = null; fit()
   }, [id, paper.width, paper.height])
-  useEffect(() => () => cancelAnimationFrame(glide.current), [])
+  useEffect(() => () => { cancelAnimationFrame(glide.current); release() }, [])
   // La nouvelle page arrive en glissant, du côté où on la tourne.
   const shownAt = useRef({ id, index: props.index })
   useEffect(() => {
@@ -514,7 +529,19 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (Date.now() - penAt.current < 600) return
       tap.current = touches.current.size === 0 && !st.finger ? { at: s, t: Date.now() } : null
       touches.current.set(ev.pointerId, s)
-      if (touches.current.size > 1) { cancel(); return }
+      if (touches.current.size > 1) {
+        release(); cancel()
+        // Deux doigts sur l'image prise en main : ils la font tourner.
+        const chosen = chosenImage(P.current.page.elements), points = [...touches.current.values()]
+        if (chosen && points.length === 2) {
+          const m = world([(points[0][0] + points[1][0]) / 2, (points[0][1] + points[1][1]) / 2]), pad = 60 / view.current.s
+          if (m[0] > chosen.x - pad && m[0] < chosen.x + chosen.w + pad && m[1] > chosen.y - pad && m[1] < chosen.y + chosen.h + pad) {
+            twist.current = { image: chosen, base: P.current.page.elements, from: angleOf(points) }
+            preview.current = P.current.page.elements
+          }
+        }
+        return
+      }
     }
     const stale = action.current
     if (stale) {
@@ -530,6 +557,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (ev.pointerType === 'pen') penAt.current = Date.now()
     const start = (a: Action) => { action.current = { id: ev.pointerId, a } }
 
+    // La poignée de rotation de l'image choisie.
+    const picture = st.tool === 'lasso' ? chosenImage(P.current.page.elements) : undefined
+    if (picture && dist(w, turnHandle(bounds([picture])!)) < 26 / view.current.s) {
+      preview.current = P.current.page.elements
+      return start({ k: 'turn', image: picture, from: Math.atan2(w[1] - picture.y - picture.h / 2, w[0] - picture.x - picture.w / 2), base: preview.current })
+    }
     // Un tracé choisi se déplace d'abord, même sous un instrument.
     if (st.tool === 'lasso' && sel.current.length) {
       const chosen = P.current.page.elements.filter((x) => sel.current.includes(x.id)), b = bounds(chosen)
@@ -553,6 +586,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     const barrel = barrelDown(ev) || (ev.pointerType === 'pen' && Date.now() - hover.current < 150)
     const tool: Tool = barrel ? 'eraser' : st.tool
+    if (tool !== 'eraser' && tool !== 'capture' && imageUnder(s, false)) {
+      release()
+      press.current = { id: ev.pointerId, at: s, timer: window.setTimeout(hold, 450) }
+    }
     if (tool === 'hand' || ev.button === 1 || (ev.pointerType === 'touch' && !st.finger)) { samples.current = []; follow(s); return start({ k: 'pan', last: s, from: s }) }
 
     const els = P.current.page.elements
@@ -602,6 +639,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (touches.current.has(ev.pointerId)) {
       const before = [...touches.current.values()]
       touches.current.set(ev.pointerId, screen(ev))
+      if (twist.current) {
+        const t = twist.current
+        if (touches.current.size === 2) { turned90(t.base, t.image, angleOf([...touches.current.values()]) - t.from); drawBase() }
+        return
+      }
       if (touches.current.size === 2) {
         const after = [...touches.current.values()]
         const mid = (p: XY[]): XY => [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]
@@ -613,6 +655,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         return
       }
     }
+    // Un appui long demande de ne pas bouger.
+    if (press.current?.id === ev.pointerId && dist(press.current.at, screen(ev)) > 8) release()
     let cur = action.current
     // Samsung : bouton du S Pen enfoncé, le contact arrive sans « pointerdown », seulement des mouvements.
     if (ev.pointerType === 'pen') {
@@ -638,6 +682,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (a.k === 'pan') {
         view.current.x += s[0] - a.last[0]; view.current.y += s[1] - a.last[1]; a.last = s
         confine(); follow(s)
+      } else if (a.k === 'turn') {
+        const i = a.image
+        turned90(a.base, i, Math.atan2(w[1] - i.y - i.h / 2, w[0] - i.x - i.w / 2) - a.from)
       } else if (a.k === 'ruler') {
         // La position voulue suit le stylet ; la position réelle s'arrête contre les autres instruments.
         if (a.rotate) turn({ ...a.tool, pose: a.want }, w)
@@ -681,9 +728,80 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     else drawBase()
   }
 
+  /** Image située sous le point touché, la plus haute d'abord. */
+  const imageAt = (w: XY) => [...P.current.page.elements].reverse().find((x) => x.type === 'image' && w[0] >= x.x && w[0] <= x.x + x.w && w[1] >= x.y && w[1] <= x.y + x.h)
+
+  /** L'image sous le doigt, y compris sur une page voisine en défilement continu (qui devient alors courante). */
+  function imageUnder(at: XY, take: boolean): ImageElement | null {
+    const p = world(at)
+    if (continuous()) {
+      const all = sheets(), i = pageAt(all, p[1])
+      if (i !== anchor() && p[1] >= all[i].top && p[1] <= all[i].top + all[i].height) {
+        const q: XY = [p[0] - all[i].left, p[1] - all[i].top]
+        const there = [...P.current.stack[i].elements].reverse().find((x): x is ImageElement => x.type === 'image' && q[0] >= x.x && q[0] <= x.x + x.w && q[1] >= x.y && q[1] <= x.y + x.h)
+        if (!there || !take) return there ?? null
+        switchTo(i)
+      }
+    }
+    return (imageAt(world(at)) as ImageElement | undefined) ?? null
+  }
+
+  /** La seule image sélectionnée, s'il y en a une. */
+  const chosenImage = (els: Element[]) => (sel.current.length === 1 ? els.find((x): x is ImageElement => x.type === 'image' && x.id === sel.current[0]) : undefined)
+  /**
+   * La poignée de rotation est au-dessus de l'image ; en dessous si la barre de l'objet la cache ;
+   * et posée sur l'image, en haut de l'écran, quand celle-ci est plus grande que lui.
+   */
+  function turnHandle(b: { x: number; y: number; w: number; h: number }): XY {
+    const v = view.current
+    let y = (b.y * v.s + v.y) - 36
+    if (y <= 80) {
+      const below = (b.y + b.h) * v.s + v.y + 36
+      y = below < wrap.current!.clientHeight - 30 ? below : 110
+    }
+    return [b.x + b.w / 2, (y - v.y) / v.s]
+  }
+  function release() {
+    if (press.current) clearTimeout(press.current.timer)
+    press.current = null
+  }
+  /** Appui long : l'image vient sous le doigt ou le stylet, qui la déplace sans se relever. */
+  function hold() {
+    const held = press.current
+    press.current = null
+    if (!held) return
+    if (action.current?.a.k === 'draw') clearTimeout(action.current.a.hold)
+    action.current = null
+    samples.current = []
+    const image = imageUnder(held.at, true)
+    if (!image) return
+    const els = P.current.page.elements
+    preview.current = els
+    setSel([image.id])
+    action.current = { id: held.id, a: { k: 'move', from: world(held.at), base: els, box: bounds([image])! } }
+    navigator.vibrate?.(20)
+    P.current.onPick(image.id)
+    drawBase()
+  }
+  const angleOf = (p: XY[]) => Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0])
+  /** Quarts de tour vers la droite correspondant à un angle : l'image s'arrête droite. */
+  const quartersOf = (angle: number) => ((Math.round(angle / (Math.PI / 2)) % 4) + 4) % 4
+  function turned90(base: Element[], image: ImageElement, angle: number) {
+    const paper = P.current.page.paper, q = quartersOf(angle)
+    preview.current = q ? base.map((x) => (x.id === image.id ? turnImageOnSheet(image, q, paper.width * MM, paper.height * MM) : x)) : base
+  }
+
   function up(e: React.PointerEvent) {
     const ev = e.nativeEvent
+    release()
     touches.current.delete(ev.pointerId)
+    if (twist.current && !touches.current.size) {
+      const t = twist.current
+      twist.current = null
+      if (preview.current !== t.base) commit(preview.current)
+      else drawBase()
+      return
+    }
     if (twoFingers.current && !touches.current.size) {
       const g = twoFingers.current
       // Un pincement pour agrandir ne tourne pas la page.
@@ -722,12 +840,17 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const at = screen(ev), to = ev.type === 'pointerup' ? flipped(at[0] - a.from[0], at[1] - a.from[1]) : 0
       if (to) P.current.onFlip(to)
     }
-    else if (a.k === 'lasso') setSel(lassoSelect(els, a.poly))
+    else if (a.k === 'lasso') {
+      // Un simple toucher (sans entourer) prend l'image qui est dessous.
+      const first = a.poly[0], still = a.poly.every((p) => dist(p, first) * view.current.s < 10)
+      const image = still ? imageAt(first) : undefined
+      if (image) { setSel([image.id]); drawBase() } else setSel(lassoSelect(els, a.poly))
+    }
     else if (a.k === 'capture') {
       const area = { x: Math.min(a.from[0], a.to[0]), y: Math.min(a.from[1], a.to[1]), w: Math.abs(a.to[0] - a.from[0]), h: Math.abs(a.to[1] - a.from[1]) }
       if (area.w > 8 && area.h > 8) P.current.onCapture(area)
     }
-    else if (a.k === 'move' || a.k === 'scale') commit(preview.current)
+    else if (a.k === 'move' || a.k === 'scale' || a.k === 'turn') { if (preview.current !== a.base) commit(preview.current) }
     drawBase()
   }
 

@@ -505,6 +505,14 @@ export default function App() {
     }
   }
 
+  /** Sélectionne un objet pour le déplacer tout de suite ; l'outil en cours revient ensuite. */
+  function takeInHand(id: string) {
+    if (settings.tool !== 'lasso') resume.current = settings.tool
+    setSettings((s) => ({ ...s, tool: 'lasso' }))
+    setTimeout(() => canvas.current?.select([id]), 60)
+    setNotice('Glissez l’image pour la déplacer. Pour la tourner : deux doigts, ou la poignée ronde.')
+  }
+
   async function insertImage(f: File) {
     const target = page!.id
     try {
@@ -512,11 +520,13 @@ export default function App() {
       const asset = await addAsset(f.name || 'photo.jpg', 'image/jpeg', photo.data)
       const p = libRef.current.pages.find((x) => x.id === target)!
       const W = p.paper.width * MM, H = p.paper.height * MM
-      const k = Math.min((W * 0.7) / photo.w, (H * 0.6) / photo.h)
+      const k = Math.min((W * 0.5) / photo.w, (H * 0.4) / photo.h)
       const el: ImageElement = { id: uid(), type: 'image', color: '', size: 0, asset: asset.id, x: (W - photo.w * k) / 2, y: H * 0.08, w: photo.w * k, h: photo.h * k, rotate: 0, crop: { l: 0, t: 0, r: 0, b: 0 }, brightness: 1 }
+      // L'image arrive au milieu de ce qu'on regarde.
+      const middle = canvas.current?.center()[1]
+      if (middle !== undefined) el.y = Math.max(0, Math.min(middle - el.h / 2, H - el.h))
       changeElements([...p.elements, el], target)
-      setSettings((s) => ({ ...s, tool: 'lasso' }))
-      setTimeout(() => canvas.current?.select([el.id]), 0)
+      takeInHand(el.id)
     } catch {
       setNotice("Cette image ne peut pas être lue.")
     }
@@ -654,6 +664,8 @@ export default function App() {
     }
     setTool(null)
     setNotice(note && !fits ? 'Schéma inséré, note de calcul sur la page suivante.' : 'Résultat inséré. Déplacez-le avec l’outil Sélection.')
+    const picture = added.find((e) => e.type === 'image')
+    if (picture && !(note && !fits)) takeInHand(picture.id)
   }
 
   async function showCapture(area?: Area) {
@@ -1210,6 +1222,7 @@ export default function App() {
             onCapture={showCapture}
             onFlip={flip}
             onTraced={setTraced}
+            onPick={takeInHand}
             onDoubleTap={() => {
               const erasing = settings.tool === 'eraser'
               if (!erasing) lastPen.current = settings.tool
