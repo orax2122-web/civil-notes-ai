@@ -281,6 +281,10 @@ export default function App() {
   // Volet des pages : ouvert de lui-même pour un document importé de plusieurs pages.
   const isDocument = !!notebook && notebook.pageIds.length > 1 && !!lib?.pages.some((p) => p.notebookId === notebook.id && (p.pdf || p.bg))
   const [pagesOpen, setPagesOpen] = useState(false)
+  // Réglages d'affichage gardés sur la tablette.
+  const [warm, setWarm] = useState(() => localStorage.getItem('cn:warm') === 'true')
+  const [spread, setSpread] = useState(() => localStorage.getItem('cn:spread') === 'true')
+  useEffect(() => { localStorage.setItem('cn:warm', String(warm)); localStorage.setItem('cn:spread', String(spread)) }, [warm, spread])
   /** Mode lecture : le document seul à l'écran ; un doigt ou le stylet le font défiler sans rien écrire. */
   const [reading, setReading] = useState(false)
   const beforeReading = useRef<{ tool: Tool; full: boolean } | null>(null)
@@ -977,7 +981,7 @@ export default function App() {
   const set = (patch: Partial<Settings>) => { setSettings((s) => ({ ...s, ...patch })); if (patch.tool && patch.tool !== 'lasso') canvas.current?.deselect() }
 
   return (
-    <div className={reading ? 'app reading' : 'app'}>
+    <div className={'app' + (reading ? ' reading' : '') + (warm ? ' warm' : '')}>
       <header>
         <button aria-label="Menu" title="Cahiers" aria-expanded={!home && side && tab === 'books'} onClick={() => { if (home) { setHome(false); setTab('books'); setSide(true) } else togglePanel('books') }}><Icon name="menu" /></button>
         <button aria-label="Mes notes" title="Mes notes" onClick={() => { setSci(false); setBand(false); setHome(true) }}><Icon name="books" /></button>
@@ -1098,6 +1102,14 @@ export default function App() {
               {group('Lecture', <>
                 <button onClick={() => setDialog({ kind: 'goto' })}>Aller à la page…</button>
                 <button onClick={() => read(true)}>Mode lecture</button>
+                <button aria-pressed={warm} onClick={() => setWarm(!warm)}>Lumière douce</button>
+              </>)}
+              {group('Disposition', <>
+                <button aria-pressed={spread} onClick={() => {
+                  setSpread(!spread)
+                  if (!spread && !isDocument) setNotice('Deux pages côte à côte : pour les documents importés de plusieurs pages.')
+                }}>Deux pages</button>
+                <button aria-pressed={pagesOpen && !side} onClick={() => { const show = !(pagesOpen && !side); if (show) setSide(false); setPagesOpen(show) }}>Pages à gauche</button>
               </>)}
               {group('Repères', <>
                 <button aria-pressed={settings.marks !== false} onClick={() => set({ marks: settings.marks === false })}>Bords gradués (cm)</button>
@@ -1251,7 +1263,7 @@ export default function App() {
           {page.sheet ? (
             <SheetView key={page.id} sheet={page.sheet} onChange={(sheet) => patchPage(page.id, { sheet })} onNotice={setNotice} />
           ) : (
-          <Canvas ref={canvas} page={page} index={notebook.pageIds.indexOf(page.id)} stack={stack} onScrollTo={setPageId} settings={reading ? { ...settings, reading: true, marks: false, ruler: false, square: false, protractor: false, compass: false } : settings} onChange={changeElements} onSelection={setSelected}
+          <Canvas ref={canvas} page={page} index={notebook.pageIds.indexOf(page.id)} stack={stack} onScrollTo={setPageId} settings={reading ? { ...settings, spread, reading: true, marks: false, ruler: false, square: false, protractor: false, compass: false } : { ...settings, spread }} onChange={changeElements} onSelection={setSelected}
             onComment={(at, old) => setDialog({ kind: 'comment', at, old })}
             onNote={(id) => setDialog({ kind: 'note', id })}
             onCapture={showCapture}

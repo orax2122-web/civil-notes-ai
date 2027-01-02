@@ -551,3 +551,6 @@ footer u, .title-block u { text-decoration:none; text-transform:uppercase; font-
 .app.reading > header, .app.reading > footer, .app.reading .ribbon-tabs, .app.reading .ribbon, .app.reading .reminder, .app.reading .side-grip, .app.reading .edit-doc { display:none; }
 .reading-bar { position:fixed; left:50%; bottom:max(10px,env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:5; display:flex; gap:6px; padding:6px; background:var(--panel); border:1px solid var(--line); border-radius:12px; box-shadow:0 6px 24px #0003; white-space:nowrap; opacity:.92; }
 .app.reading .toast { bottom:76px; }
+/* Lumière douce : la feuille tire sur le jaune à l'écran seulement (ni impression ni export). */
+.app.warm .canvas { filter:sepia(.38) brightness(.96); }
+:root[data-theme=dark][data-paper=dark] .app.warm .canvas { filter:invert(.9) hue-rotate(180deg) sepia(.3); }

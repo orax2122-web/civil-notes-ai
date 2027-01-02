@@ -1,6 +1,6 @@
 import { flipDirection } from './flip'
 import { flushSync } from 'react-dom'
-import { clampView, pageAt, stackLayout, visible } from './stack'
+import { GAP, clampView, inside, pageAt, stackLayout, visible } from './stack'
 import { useLayoutEffect, forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { MM, uid, type ImageElement, type Element, type Page, type PenTool, type Pt } from './model'
 import { inPolygon, outline, bounds, dist, hits, lassoSelect, recognize, transform, cutStroke, type Ruler, type XY } from './geometry'
@@ -13,7 +13,7 @@ import { wantPdf, imageFor, onAssetReady, pdfBackground } from './assets'
 
 export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand' | 'capture'
 export interface Area { x: number; y: number; w: number; h: number }
-export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; reading?: boolean /* tout contact fait seulement défiler */; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean; wholeStroke?: boolean; compass?: boolean; marks?: boolean /* bords gradués, affichés sauf refus */ }
+export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; spread?: boolean /* deux pages côte à côte */; reading?: boolean /* tout contact fait seulement défiler */; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean; wholeStroke?: boolean; compass?: boolean; marks?: boolean /* bords gradués, affichés sauf refus */ }
 export interface CanvasHandle { zoom(k: number): void; fit(mode?: 'width' | 'page'): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[]; center(): XY; addNote(color: string): void; copy(): Element[]; paste(els: Element[]): void }
 interface Props { /** Rang de la page dans son cahier. */ index: number; /** Toutes les pages du cahier. */ stack: Page[]; /** Le défilement continu a amené une autre page au milieu de l'écran. */ onScrollTo(id: string): void; page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; /** Un trait ou un arc vient d'être tracé avec un instrument. */ onTraced?(id: string): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void; /** Une image a été touchée : on la prend en main. */ onPick(id: string): void; /** Décolle l'image de fond de la page pour la prendre en main. */ onLift(): ImageElement | undefined }
 
@@ -111,7 +111,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   // Un document importé se lit en continu ; un cahier manuscrit se tourne page par page.
   const continuous = () => P.current.stack.length > 1 && !P.current.page.sheet && P.current.stack.some((p) => p.pdf || p.bg)
   const anchor = () => Math.max(0, P.current.stack.findIndex((p) => p.id === P.current.page.id))
-  const sheets = () => stackLayout(P.current.stack, anchor())
+  const sheets = () => stackLayout(P.current.stack, anchor(), P.current.settings.spread ? 2 : 1)
   const samples = useRef<[number, number, number][]>([])
   const glide = useRef(0)
   /** Page que le défilement vient d'amener : la vue est gardée telle quelle à l'écran. */
@@ -130,7 +130,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   }
   function comeToRest() {
     glide.current = 0
-    if (continuous()) switchTo(pageAt(sheets(), (wrap.current!.clientHeight / 2 - view.current.y) / view.current.s))
+    if (continuous()) switchTo(pageAt(sheets(), (wrap.current!.clientHeight / 2 - view.current.y) / view.current.s, (wrap.current!.clientWidth / 2 - view.current.x) / view.current.s))
     painted.current = null
     drawBase()
   }
@@ -296,12 +296,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   function fit(mode?: 'width' | 'page') {
     const w = wrap.current!.clientWidth, h = wrap.current!.clientHeight, p = P.current.page.paper
     // En continu, la page la plus large du document doit tenir dans l'écran.
-    const wide = continuous() ? Math.max(p.width, ...P.current.stack.map((q) => q.paper.width)) : p.width
+    const widest = continuous() ? Math.max(p.width, ...P.current.stack.map((q) => q.paper.width)) : p.width
+    const book = continuous() && !!P.current.settings.spread
+    const wide = book ? 2 * widest + GAP / MM : widest
+    const across = book ? wide : p.width
     const whole = (h - 24) / (p.height * MM)
     const s = mode === 'width' ? Math.max(0.1, Math.min((w - 24) / (wide * MM), 8))
-      : mode === 'page' ? Math.max(0.1, Math.min((w - 24) / (p.width * MM), whole))
+      : mode === 'page' ? Math.max(0.1, Math.min((w - 24) / (across * MM), whole))
         : Math.max(0.1, Math.min((w - 24) / (wide * MM), w > h ? Infinity : whole, 2))
     view.current = { s, x: (w - p.width * MM * s) / 2, y: 12 }
+    if (book) confine()
     const cx = (p.width * MM) / 2, cy = Math.min(p.height * MM, (h / s) / 2)
     poses.current = { ruler: { x: cx, y: cy, angle: 0 }, square: { x: cx - SQUARE / 2, y: cy + 100, angle: 0 }, protractor: { x: cx, y: cy + 80, angle: 0 } }
     compass.current = { x: cx, y: cy, r: 40 * MM, angle: 0 }
@@ -394,6 +398,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     action.current = null; fit()
   }, [id, paper.width, paper.height])
   useEffect(() => () => { cancelAnimationFrame(glide.current); release() }, [])
+  // Passer d'une page à deux (ou l'inverse) recadre.
+  const spread = useRef(!!props.settings.spread)
+  useEffect(() => {
+    if (spread.current === !!props.settings.spread) return
+    spread.current = !!props.settings.spread
+    fit()
+  }, [props.settings.spread])
   // La nouvelle page arrive en glissant, du côté où on la tourne.
   const shownAt = useRef({ id, index: props.index })
   useEffect(() => {
@@ -519,8 +530,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     // Écrire sur une autre page visible la rend d'abord courante.
     const scrolls = st.tool === 'hand' || ev.button === 1 || (ev.pointerType === 'touch' && !st.finger)
     if (continuous() && !scrolls && !action.current && !onPicture(world(s)) && !(ev.pointerType === 'touch' && (touches.current.size > 0 || Date.now() - penAt.current < 600))) {
-      const all = sheets(), y = world(s)[1], i = pageAt(all, y)
-      if (i !== anchor() && y >= all[i].top && y <= all[i].top + all[i].height) switchTo(i)
+      const all = sheets(), [x, y] = world(s), i = pageAt(all, y, x)
+      if (i !== anchor() && inside(all[i], x, y)) switchTo(i)
     }
     const w = world(s)
     if (ev.pointerType === 'pen') {
@@ -740,8 +751,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   function imageUnder(at: XY, take: boolean): ImageElement | null {
     const p = world(at)
     if (continuous()) {
-      const all = sheets(), i = pageAt(all, p[1])
-      if (i !== anchor() && p[1] >= all[i].top && p[1] <= all[i].top + all[i].height) {
+      const all = sheets(), i = pageAt(all, p[1], p[0])
+      if (i !== anchor() && inside(all[i], p[0], p[1])) {
         const q: XY = [p[0] - all[i].left, p[1] - all[i].top]
         const there = [...P.current.stack[i].elements].reverse().find((x): x is ImageElement => x.type === 'image' && inPolygon(q, outline(x)))
         if (!there || !take) return there ?? null
@@ -755,8 +766,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   function backdrop(at: XY, take: boolean): boolean {
     let p = world(at)
     if (continuous()) {
-      const all = sheets(), i = pageAt(all, p[1])
-      if (i !== anchor() && p[1] >= all[i].top && p[1] <= all[i].top + all[i].height) {
+      const all = sheets(), i = pageAt(all, p[1], p[0])
+      if (i !== anchor() && inside(all[i], p[0], p[1])) {
         if (!liftable(P.current.stack[i])) return false
         if (!take) return true
         switchTo(i)
