@@ -55,32 +55,60 @@ function pdfDoc(asset: string) {
   return d
 }
 
-export async function renderPdfPage(asset: string, index: number, maxSide = 2400): Promise<HTMLCanvasElement> {
+export async function renderPdfPage(asset: string, index: number, maxSide = 2400, signal?: AbortSignal): Promise<HTMLCanvasElement> {
   const page = await (await pdfDoc(asset)).getPage(index + 1)
   const base = page.getViewport({ scale: 1 })
   const viewport = page.getViewport({ scale: Math.min(3, maxSide / Math.max(base.width, base.height)) })
   const cv = document.createElement('canvas')
   cv.width = Math.round(viewport.width); cv.height = Math.round(viewport.height)
-  await page.render({ canvasContext: cv.getContext('2d')!, viewport }).promise
+  const task = page.render({ canvasContext: cv.getContext('2d')!, viewport })
+  signal?.addEventListener('abort', () => task.cancel())
+  await task.promise
   return cv
 }
 
-// Seules les dernières pages affichées restent en mémoire.
-const rendered = new Map<string, HTMLCanvasElement | null>()
-export function pdfBackground(asset: string, index: number): HTMLCanvasElement | null {
-  const key = `${asset}:${index}`
-  // Une page revue passe en fin de file : ce sont les plus anciennes qu'on oublie.
-  const kept = rendered.get(key)
-  if (kept) { rendered.delete(key); rendered.set(key, kept) }
-  if (!rendered.has(key)) {
-    rendered.set(key, null)
-    renderPdfPage(asset, index).then((cv) => {
-      rendered.set(key, cv)
-      for (const k of rendered.keys()) if (rendered.size > 6 && k !== key) rendered.delete(k)
-      notify()
-    }, () => {})
+/**
+ * Pages PDF à l'écran. Chacune est d'abord dessinée vite et petite, puis en net quand le défilement s'arrête ;
+ * une seule à la fois, pour que la tablette reste disponible pour le doigt et le stylet.
+ */
+export interface PdfRef { asset: string; index: number }
+const QUICK = 900, SHARP = 2200, KEEP = 10
+const rendered = new Map<string, { cv: HTMLCanvasElement; sharp: boolean }>()
+const failed = new Set<string>()
+let wanted: PdfRef[] = [], seen = 0, sharpen = false, busy: { key: string; sharp: boolean; stop: AbortController } | null = null
+const keyOf = (r: PdfRef) => `${r.asset}:${r.index}`
+
+export const pdfBackground = (asset: string, index: number): HTMLCanvasElement | null => rendered.get(`${asset}:${index}`)?.cv ?? null
+
+/** `refs` : les pages visibles d'abord (les `onScreen` premières), puis les voisines. `still` : plus rien ne bouge. */
+export function wantPdf(refs: PdfRef[], onScreen: number, still: boolean) {
+  wanted = refs; seen = onScreen; sharpen = still
+  if (busy?.sharp && (!still || !refs.slice(0, onScreen).some((r) => keyOf(r) === busy!.key))) busy.stop.abort()
+  void work()
+}
+
+async function work() {
+  if (busy) return
+  const usable = wanted.filter((r) => !failed.has(keyOf(r)))
+  const quick = usable.find((r) => !rendered.has(keyOf(r)))
+  const next = quick ?? (sharpen ? wanted.slice(0, seen).find((r) => !failed.has(keyOf(r)) && !rendered.get(keyOf(r))?.sharp) : undefined)
+  if (!next) return
+  const key = keyOf(next), stop = new AbortController()
+  busy = { key, sharp: !quick, stop }
+  try {
+    const cv = await renderPdfPage(next.asset, next.index, quick ? QUICK : SHARP, stop.signal)
+    rendered.delete(key)
+    rendered.set(key, { cv, sharp: !quick })
+    const needed = new Set(wanted.map(keyOf))
+    for (const k of rendered.keys()) if (rendered.size > KEEP && !needed.has(k)) rendered.delete(k)
+    notify()
+  } catch (e) {
+    if ((e as Error).name !== 'RenderingCancelledException') failed.add(key)
+  } finally {
+    busy = null
   }
-  return rendered.get(key) ?? null
+  // Laisse passer les gestes en attente avant la page suivante.
+  setTimeout(() => void work(), 30)
 }
 
 export interface ImportedPage { width: number; height: number; text: string }

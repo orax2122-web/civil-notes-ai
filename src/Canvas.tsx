@@ -1,18 +1,20 @@
 import { flipDirection } from './flip'
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { clampView, pageAt, stackLayout, visible } from './stack'
+import { useLayoutEffect, forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { MM, uid, type Element, type Page, type PenTool, type Pt } from './model'
 import { bounds, dist, hits, lassoSelect, recognize, transform, cutStroke, type Ruler, type XY } from './geometry'
 import { changedArea, elementBox, overlaps, type Box } from './paint'
 import { arcPoints, drawCompass, grabCompass, openCompass, turned, type CompassPart, type CompassPose } from './compass'
 import { clear, drawInstrument, grab, settle, protractor, ruler, snapper, square, turn, SQUARE, type Instrument, type Kind } from './instruments'
 import { drawElement, drawElements, drawPaper } from './render'
-import { imageFor, onAssetReady, pdfBackground } from './assets'
+import { wantPdf, imageFor, onAssetReady, pdfBackground } from './assets'
 
 export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand' | 'capture'
 export interface Area { x: number; y: number; w: number; h: number }
 export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean; wholeStroke?: boolean; compass?: boolean; marks?: boolean /* bords gradués, affichés sauf refus */ }
 export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[]; addNote(color: string): void; copy(): Element[]; paste(els: Element[]): void }
-interface Props { /** Rang de la page dans son cahier. */ index: number; page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; /** Un trait ou un arc vient d'être tracé avec un instrument. */ onTraced?(id: string): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void }
+interface Props { /** Rang de la page dans son cahier. */ index: number; /** Toutes les pages du cahier. */ stack: Page[]; /** Le défilement continu a amené une autre page au milieu de l'écran. */ onScrollTo(id: string): void; page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; /** Un trait ou un arc vient d'être tracé avec un instrument. */ onTraced?(id: string): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void }
 
 type Action =
   | { k: 'draw'; el: Element; hold?: number; rest?: XY; snapped?: { stroke: Extract<Element, { type: 'stroke' }>; at: XY }; edge?: (q: XY) => XY }
@@ -100,6 +102,82 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
   }
 
+  // Un document importé se lit en continu ; un cahier manuscrit se tourne page par page.
+  const continuous = () => P.current.stack.length > 1 && !P.current.page.sheet && P.current.stack.some((p) => p.pdf || p.bg)
+  const anchor = () => Math.max(0, P.current.stack.findIndex((p) => p.id === P.current.page.id))
+  const sheets = () => stackLayout(P.current.stack, anchor())
+  const samples = useRef<[number, number, number][]>([])
+  const glide = useRef(0)
+  /** Page que le défilement vient d'amener : la vue est gardée telle quelle à l'écran. */
+  const carried = useRef<{ id: string; top: number; left: number } | null>(null)
+  const kept = useRef<string | null>(null)
+
+  const confine = () => { if (continuous()) view.current = clampView(view.current, sheets(), anchor(), wrap.current!.clientWidth, wrap.current!.clientHeight) }
+
+  /** La page « i » devient la page courante, sans que rien ne bouge à l'écran. */
+  function switchTo(i: number) {
+    const to = P.current.stack[i]
+    if (!to || to.id === P.current.page.id) return
+    const at = sheets()[i]
+    carried.current = { id: to.id, top: at.top, left: at.left }
+    flushSync(() => P.current.onScrollTo(to.id))
+  }
+  function comeToRest() {
+    glide.current = 0
+    if (continuous()) switchTo(pageAt(sheets(), (wrap.current!.clientHeight / 2 - view.current.y) / view.current.s))
+    painted.current = null
+    drawBase()
+  }
+  function halt() {
+    if (!glide.current) return
+    cancelAnimationFrame(glide.current)
+    comeToRest()
+  }
+  /** Comme dans une liste : la feuille continue sur son élan puis ralentit. */
+  function fling() {
+    const list = samples.current, last = list[list.length - 1], first = list.find((p) => last && last[0] - p[0] < 100)
+    samples.current = []
+    if (!continuous()) return
+    let vx = 0, vy = 0
+    if (first && last && last[0] > first[0] && performance.now() - last[0] < 80) { vx = (last[1] - first[1]) / (last[0] - first[0]); vy = (last[2] - first[2]) / (last[0] - first[0]) }
+    if (Math.hypot(vx, vy) < 0.15) return comeToRest()
+    let then = performance.now()
+    const step = (now: number) => {
+      const dt = Math.min(40, Math.max(0, now - then)), before = view.current.y
+      then = now
+      view.current.x += vx * dt; view.current.y += vy * dt
+      confine()
+      const fade = Math.pow(0.9972, dt)
+      vx *= fade; vy *= fade
+      if (Math.hypot(vx, vy) < 0.03 || (dt > 0 && view.current.y === before && Math.abs(vy) > Math.abs(vx))) return comeToRest()
+      drawBase()
+      glide.current = requestAnimationFrame(step)
+    }
+    glide.current = requestAnimationFrame(step)
+  }
+  const follow = (at: XY) => { samples.current.push([performance.now(), at[0], at[1]]); if (samples.current.length > 12) samples.current.shift() }
+
+  /** Demande les pages PDF utiles : celles à l'écran, puis les voisines. */
+  function request(first: number, last: number) {
+    const list = P.current.stack, here = anchor(), moving = !!glide.current || action.current?.a.k === 'pan' || touches.current.size > 1
+    const order = [here, ...Array.from({ length: last - first + 1 }, (_, i) => first + i).filter((i) => i !== here)]
+    const refs = (at: number[]) => at.flatMap((i) => (list[i]?.pdf ? [list[i].pdf!] : []))
+    const now = refs(order)
+    // Une page manuscrite n'est pas encore dans la liste au tout premier dessin.
+    if (!list.length && P.current.page.pdf) return wantPdf([P.current.page.pdf], 1, !moving)
+    wantPdf([...now, ...refs([last + 1, first - 1, last + 2])], now.length, !moving)
+  }
+
+  /** Une autre page du document, visible au-dessus ou au-dessous de la page courante. */
+  function drawOther(c: CanvasRenderingContext2D, page: Page) {
+    drawPaper(c, page.paper)
+    const bg = page.bg ? imageFor(page.bg.asset) : null
+    if (bg) c.drawImage(bg, 0, 0, page.bg!.width * MM, page.bg!.height * MM)
+    const pdf = page.pdf ? pdfBackground(page.pdf.asset, page.pdf.index) : null
+    if (pdf) c.drawImage(pdf, 0, 0, page.paper.width * MM, page.paper.height * MM)
+    drawElements(c, page.elements)
+  }
+
   /** Ce qui est actuellement peint sur la feuille, pour ne refaire que ce qui a changé. */
   const painted = useRef<{ key: unknown[]; els: Element[] } | null>(null)
 
@@ -114,7 +192,17 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     let els = a?.k === 'erase' || a?.k === 'move' || a?.k === 'scale' ? (a.k === 'erase' ? a.els : preview.current) : page.elements
     const hidden = editingRef.current?.id
     // Tout ce qui, en changeant, oblige à repeindre la feuille entière.
-    const key = [page.id, page.paper, page.bookmark, bg, pdf, hidden, v.s, v.x, v.y, d, cv.width, cv.height]
+    const around: [Page, { top: number; left: number }][] = []
+    const here = anchor()
+    let range: [number, number] = [here, here]
+    if (continuous()) {
+      const all = sheets(), h = wrap.current!.clientHeight
+      range = visible(all, -v.y / v.s, (h - v.y) / v.s)
+      for (let i = range[0]; i <= range[1]; i++) if (i !== here) around.push([P.current.stack[i], all[i]])
+    }
+    request(range[0], range[1])
+    const key = [page.id, page.paper, page.bookmark, bg, pdf, hidden, v.s, v.x, v.y, d, cv.width, cv.height,
+      ...around.flatMap(([p]) => [p, p.pdf ? pdfBackground(p.pdf.asset, p.pdf.index) : p.bg ? imageFor(p.bg.asset) : null])]
     const last = painted.current
     const area = !last || key.some((k, i) => k !== last.key[i]) ? 'all' : changedArea(last.els, els)
     painted.current = { key, els }
@@ -135,6 +223,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     } else c.clearRect(0, 0, cv.width, cv.height)
     c.setTransform(d * v.s, 0, 0, d * v.s, d * v.x, d * v.y)
 
+    for (const [other, at] of around) {
+      c.save(); c.translate(at.left, at.top)
+      c.beginPath(); c.rect(0, 0, other.paper.width * MM, other.paper.height * MM); c.clip()
+      drawOther(c, other)
+      c.restore()
+    }
     drawPaper(c, page.paper)
     if (page.bg && bg) c.drawImage(bg, 0, 0, page.bg.width * MM, page.bg.height * MM)
     if (page.pdf) {
@@ -197,6 +291,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   function zoomAt(k: number, cx: number, cy: number) {
     const v = view.current, s = Math.max(0.2, Math.min(8, v.s * k)), f = s / v.s
     view.current = { s, x: cx - (cx - v.x) * f, y: cy - (cy - v.y) * f }
+    confine()
     setEditing(null)
     drawBase()
   }
@@ -258,12 +353,32 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   useEffect(() => onAssetReady(() => { painted.current = null; drawBase() }), [])
 
   const { paper, id } = props.page
-  useEffect(() => { setSel([]); setEditing(null); action.current = null; fit() }, [id, paper.width, paper.height])
+  useLayoutEffect(() => {
+    const move = carried.current
+    if (!move || move.id !== id) return
+    carried.current = null
+    kept.current = id
+    const v = view.current
+    view.current = { s: v.s, x: v.x + move.left * v.s, y: v.y + move.top * v.s }
+    // Les instruments restent à leur place sur l'écran.
+    for (const pose of [...Object.values(poses.current), compass.current]) { pose.x -= move.left; pose.y -= move.top }
+    painted.current = null
+    drawBase()
+  }, [id])
+  useEffect(() => {
+    setSel([]); setEditing(null)
+    // Arrivée par défilement : ni recadrage, ni interruption du geste en cours.
+    if (kept.current === id) return
+    cancelAnimationFrame(glide.current); glide.current = 0
+    action.current = null; fit()
+  }, [id, paper.width, paper.height])
+  useEffect(() => () => cancelAnimationFrame(glide.current), [])
   // La nouvelle page arrive en glissant, du côté où on la tourne.
   const shownAt = useRef({ id, index: props.index })
   useEffect(() => {
     const before = shownAt.current
     shownAt.current = { id, index: props.index }
+    if (kept.current === id) { kept.current = null; return }
     if (before.id === id || matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const from = props.index >= before.index ? 60 : -60
     for (const cv of [base.current, top.current]) cv?.animate([{ transform: `translateX(${from}px)`, opacity: 0.35 }, { transform: 'none', opacity: 1 }], { duration: 170, easing: 'ease-out' })
@@ -279,11 +394,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
   useEffect(() => {
     const el = wrap.current!
+    let rest = 0
     const wheel = (e: WheelEvent) => {
       e.preventDefault()
       const r = el.getBoundingClientRect()
       if (e.ctrlKey) zoomAt(Math.exp(-e.deltaY / 200), e.clientX - r.left, e.clientY - r.top)
-      else { view.current.x -= e.deltaX; view.current.y -= e.deltaY; setEditing(null); drawBase() }
+      else {
+        view.current.x -= e.deltaX; view.current.y -= e.deltaY; setEditing(null); confine(); drawBase()
+        clearTimeout(rest); rest = window.setTimeout(comeToRest, 120)
+      }
     }
     el.addEventListener('wheel', wheel, { passive: false })
     return () => el.removeEventListener('wheel', wheel)
@@ -373,8 +492,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   }
 
   function down(e: React.PointerEvent) {
-    const ev = e.nativeEvent, s = screen(ev), w = world(s), st = P.current.settings
+    const ev = e.nativeEvent, s = screen(ev), st = P.current.settings
     if (editingRef.current) { finishText(); return }
+    halt()
+    // Écrire sur une autre page visible la rend d'abord courante.
+    const scrolls = st.tool === 'hand' || ev.button === 1 || (ev.pointerType === 'touch' && !st.finger)
+    if (continuous() && !scrolls && !action.current && !(ev.pointerType === 'touch' && (touches.current.size > 0 || Date.now() - penAt.current < 600))) {
+      const all = sheets(), y = world(s)[1], i = pageAt(all, y)
+      if (i !== anchor() && y >= all[i].top && y <= all[i].top + all[i].height) switchTo(i)
+    }
+    const w = world(s)
     if (ev.pointerType === 'pen') {
       if (!penAt.current) P.current.onPen()
       penAt.current = Date.now()
@@ -424,7 +551,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     const barrel = barrelDown(ev) || (ev.pointerType === 'pen' && Date.now() - hover.current < 150)
     const tool: Tool = barrel ? 'eraser' : st.tool
-    if (tool === 'hand' || ev.button === 1 || (ev.pointerType === 'touch' && !st.finger)) return start({ k: 'pan', last: s, from: s })
+    if (tool === 'hand' || ev.button === 1 || (ev.pointerType === 'touch' && !st.finger)) { samples.current = []; follow(s); return start({ k: 'pan', last: s, from: s }) }
 
     const els = P.current.page.elements
     if (tool === 'capture') {
@@ -479,6 +606,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         const m0 = mid(before), m1 = mid(after)
         twoFingers.current = { from: twoFingers.current?.from ?? m0, to: m1, zoom: twoFingers.current?.zoom ?? view.current.s }
         view.current.x += m1[0] - m0[0]; view.current.y += m1[1] - m0[1]
+        confine(); follow(m1)
         zoomAt(dist(after[0], after[1]) / (dist(before[0], before[1]) || 1), m1[0], m1[1])
         return
       }
@@ -507,6 +635,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const s = screen(c), w = world(s)
       if (a.k === 'pan') {
         view.current.x += s[0] - a.last[0]; view.current.y += s[1] - a.last[1]; a.last = s
+        confine(); follow(s)
       } else if (a.k === 'ruler') {
         // La position voulue suit le stylet ; la position réelle s'arrête contre les autres instruments.
         if (a.rotate) turn({ ...a.tool, pose: a.want }, w)
@@ -556,9 +685,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (twoFingers.current && !touches.current.size) {
       const g = twoFingers.current
       // Un pincement pour agrandir ne tourne pas la page.
-      const to = ev.type === 'pointerup' && Math.abs(view.current.s / g.zoom - 1) < 0.08 ? flipped(g.to[0] - g.from[0], g.to[1] - g.from[1]) : 0
+      const to = !continuous() && ev.type === 'pointerup' && Math.abs(view.current.s / g.zoom - 1) < 0.08 ? flipped(g.to[0] - g.from[0], g.to[1] - g.from[1]) : 0
+      const zoomed = Math.abs(view.current.s / g.zoom - 1) >= 0.08
       twoFingers.current = null
       if (to) P.current.onFlip(to)
+      else if (zoomed) { samples.current = []; comeToRest() } else fling()
     }
     // Double toucher du doigt : bascule stylo / gomme.
     if (ev.pointerType === 'touch' && tap.current) {
@@ -584,7 +715,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (a.el && Math.abs(a.sweep) * compass.current.r > 4) { commit([...els, a.el]); P.current.onTraced?.(a.el.id) }
     }
     else if (a.k === 'erase') { if (a.els !== els) commit(a.els) }
-    else if (a.k === 'pan') { const at = screen(ev), to = ev.type === 'pointerup' ? flipped(at[0] - a.from[0], at[1] - a.from[1]) : 0; if (to) P.current.onFlip(to) }
+    else if (a.k === 'pan') {
+      if (continuous()) { fling(); return }
+      const at = screen(ev), to = ev.type === 'pointerup' ? flipped(at[0] - a.from[0], at[1] - a.from[1]) : 0
+      if (to) P.current.onFlip(to)
+    }
     else if (a.k === 'lasso') setSel(lassoSelect(els, a.poly))
     else if (a.k === 'capture') {
       const area = { x: Math.min(a.from[0], a.to[0]), y: Math.min(a.from[1], a.to[1]), w: Math.abs(a.to[0] - a.from[0]), h: Math.abs(a.to[1] - a.from[1]) }

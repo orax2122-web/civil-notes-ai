@@ -28,7 +28,7 @@ export async function renderPage(page: Page, k = 2) {
   drawPaper(c, page.paper)
   const bg = page.bg && imageFor(page.bg.asset)
   if (bg) c.drawImage(bg, 0, 0, page.bg!.width * MM, page.bg!.height * MM)
-  if (page.pdf) c.drawImage(await renderPdfPage(page.pdf.asset, page.pdf.index), 0, 0, page.paper.width * MM, page.paper.height * MM)
+  if (page.pdf) c.drawImage(await renderPdfPage(page.pdf.asset, page.pdf.index, Math.min(2400, Math.max(200, cv.width, cv.height))), 0, 0, page.paper.width * MM, page.paper.height * MM)
   drawElements(c, page.elements)
   return cv
 }
