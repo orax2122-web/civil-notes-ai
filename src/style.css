@@ -546,3 +546,8 @@ footer u, .title-block u { text-decoration:none; text-transform:uppercase; font-
 .note-card.marked { outline:3px solid var(--accent); outline-offset:1px; border-radius:14px; }
 .note-card.marked::after { content:'✓'; position:absolute; right:8px; bottom:8px; width:28px; height:28px; display:flex; align-items:center; justify-content:center; border-radius:50%; background:var(--accent); color:#fff; font-weight:700; pointer-events:none; }
 .selection-bar { position:sticky; top:0; z-index:5; }
+
+/* Mode lecture : le document seul. */
+.app.reading > header, .app.reading > footer, .app.reading .ribbon-tabs, .app.reading .ribbon, .app.reading .reminder, .app.reading .side-grip, .app.reading .edit-doc { display:none; }
+.reading-bar { position:fixed; left:50%; bottom:max(10px,env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:5; display:flex; gap:6px; padding:6px; background:var(--panel); border:1px solid var(--line); border-radius:12px; box-shadow:0 6px 24px #0003; white-space:nowrap; opacity:.92; }
+.app.reading .toast { bottom:76px; }

@@ -54,6 +54,7 @@ type Dialog =
   | { kind: 'confirm'; title: string; ok(): void }
   | { kind: 'paper' }
   | { kind: 'orient' }
+  | { kind: 'goto' }
   | { kind: 'saveas' }
   | { kind: 'capture'; image: HTMLCanvasElement; url: string; whole?: boolean }
   | { kind: 'sheetmode'; name: string; choose(mode: 'pdf' | 'table' | null): void }
@@ -280,6 +281,21 @@ export default function App() {
   // Volet des pages : ouvert de lui-même pour un document importé de plusieurs pages.
   const isDocument = !!notebook && notebook.pageIds.length > 1 && !!lib?.pages.some((p) => p.notebookId === notebook.id && (p.pdf || p.bg))
   const [pagesOpen, setPagesOpen] = useState(false)
+  /** Mode lecture : le document seul à l'écran ; un doigt ou le stylet le font défiler sans rien écrire. */
+  const [reading, setReading] = useState(false)
+  const beforeReading = useRef<{ tool: Tool; full: boolean } | null>(null)
+  function read(on: boolean) {
+    setReading(on)
+    if (on) {
+      beforeReading.current = { tool: settings.tool, full: !!document.fullscreenElement }
+      setSci(false); setSettings((s) => ({ ...s, tool: 'hand' })); canvas.current?.deselect()
+      if (document.fullscreenEnabled && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {})
+    } else {
+      const before = beforeReading.current
+      if (before) setSettings((s) => ({ ...s, tool: before.tool }))
+      if (before && !before.full && document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    }
+  }
   useEffect(() => {
     setPagesOpen(isDocument)
     if (isDocument) setSide(false)
@@ -961,7 +977,7 @@ export default function App() {
   const set = (patch: Partial<Settings>) => { setSettings((s) => ({ ...s, ...patch })); if (patch.tool && patch.tool !== 'lasso') canvas.current?.deselect() }
 
   return (
-    <div className="app">
+    <div className={reading ? 'app reading' : 'app'}>
       <header>
         <button aria-label="Menu" title="Cahiers" aria-expanded={!home && side && tab === 'books'} onClick={() => { if (home) { setHome(false); setTab('books'); setSide(true) } else togglePanel('books') }}><Icon name="menu" /></button>
         <button aria-label="Mes notes" title="Mes notes" onClick={() => { setSci(false); setBand(false); setHome(true) }}><Icon name="books" /></button>
@@ -1076,6 +1092,12 @@ export default function App() {
                 <button aria-label="Zoom arrière" title="Zoom arrière" onClick={() => canvas.current?.zoom(1 / 1.25)}>−</button>
                 <button aria-label="Ajuster à l'écran" title="Ajuster à l'écran" onClick={() => canvas.current?.fit()}>⤢</button>
                 <button aria-label="Zoom avant" title="Zoom avant" onClick={() => canvas.current?.zoom(1.25)}>+</button>
+                <button onClick={() => canvas.current?.fit('width')}>Largeur</button>
+                <button onClick={() => canvas.current?.fit('page')}>Page entière</button>
+              </>)}
+              {group('Lecture', <>
+                <button onClick={() => setDialog({ kind: 'goto' })}>Aller à la page…</button>
+                <button onClick={() => read(true)}>Mode lecture</button>
               </>)}
               {group('Repères', <>
                 <button aria-pressed={settings.marks !== false} onClick={() => set({ marks: settings.marks === false })}>Bords gradués (cm)</button>
@@ -1150,7 +1172,7 @@ export default function App() {
             onFavorite={(n) => patchNotebook(n.id, { favorite: !n.favorite })}
             backup={backupAge(backedUp)} onBackup={exportBackup} />
         )}
-        {side && !(home && tab === 'books') && (
+        {!reading && side && !(home && tab === 'books') && (
           <aside>
             {tab === 'file' ? (
               <div className="menu" role="menu" onClick={(e) => { if (innerWidth <= 900 && (e.target as HTMLElement).closest('[role=menuitem]')) setSide(false) }}>
@@ -1217,7 +1239,7 @@ export default function App() {
             )}
           </aside>
         )}
-        {pagesOpen && !side && !home && (
+        {!reading && pagesOpen && !side && !home && (
           <PagesPanel pages={notebook.pageIds.flatMap((id) => lib.pages.find((p) => p.id === id) ?? [])} current={page.id} onOpen={open} onClose={() => setPagesOpen(false)} />
         )}
         {!home && (
@@ -1229,7 +1251,7 @@ export default function App() {
           {page.sheet ? (
             <SheetView key={page.id} sheet={page.sheet} onChange={(sheet) => patchPage(page.id, { sheet })} onNotice={setNotice} />
           ) : (
-          <Canvas ref={canvas} page={page} index={notebook.pageIds.indexOf(page.id)} stack={stack} onScrollTo={setPageId} settings={settings} onChange={changeElements} onSelection={setSelected}
+          <Canvas ref={canvas} page={page} index={notebook.pageIds.indexOf(page.id)} stack={stack} onScrollTo={setPageId} settings={reading ? { ...settings, reading: true, marks: false, ruler: false, square: false, protractor: false, compass: false } : settings} onChange={changeElements} onSelection={setSelected}
             onComment={(at, old) => setDialog({ kind: 'comment', at, old })}
             onNote={(id) => setDialog({ kind: 'note', id })}
             onCapture={showCapture}
@@ -1297,6 +1319,14 @@ export default function App() {
         </main>
       </div>
 
+      {reading && (
+        <div className="reading-bar">
+          <button aria-label="Page précédente" disabled={notebook.pageIds.indexOf(page.id) === 0} onClick={() => open(notebook.pageIds[notebook.pageIds.indexOf(page.id) - 1])}>‹</button>
+          <button title="Aller à la page" onClick={() => setDialog({ kind: 'goto' })}>{notebook.pageIds.indexOf(page.id) + 1} / {notebook.pageIds.length}</button>
+          <button aria-label="Page suivante" disabled={notebook.pageIds.indexOf(page.id) === notebook.pageIds.length - 1} onClick={() => open(notebook.pageIds[notebook.pageIds.indexOf(page.id) + 1])}>›</button>
+          <button className="primary" onClick={() => read(false)}>Quitter la lecture</button>
+        </div>
+      )}
       <footer hidden={home}>
         <span className="cell"><u>Dossier</u>{lib.folders.find((f) => f.id === notebook.folderId)?.name ?? '—'}</span>
         <span className="cell"><u>Cahier</u>{notebook.name}</span>
@@ -1355,6 +1385,12 @@ export default function App() {
             e.preventDefault()
             if (dialog.kind === 'name') { const v = String(new FormData(e.currentTarget).get('name')).trim(); if (!v) return; dialog.ok(v) }
             if (dialog.kind === 'confirm') dialog.ok()
+            if (dialog.kind === 'goto') {
+              const n = Number(new FormData(e.currentTarget).get('number'))
+              if (n >= 1) open(notebook.pageIds[Math.min(notebook.pageIds.length, Math.round(n)) - 1])
+              setDialog(null)
+              return
+            }
             if (dialog.kind === 'saveas') { const d = new FormData(e.currentTarget); saveAs(String(d.get('name')), String(d.get('format'))) }
             if (dialog.kind === 'note') {
               const text = String(new FormData(e.currentTarget).get('note')).trim()
@@ -1433,6 +1469,13 @@ export default function App() {
             ) : dialog.kind === 'saveas' ? (
               <SaveAs name={notebook.name} original={officeKind} sheet={!page.sheet ? 'none' : /\.(csv|tsv)$/i.test(page.sheet.name) ? 'csv' : 'xlsx'}
                 folders={lib.folders} folder={copyFolder === undefined ? notebook.folderId : copyFolder} onFolder={setCopyFolder} onClose={() => setDialog(null)} />
+            ) : dialog.kind === 'goto' ? (
+              <>
+                <h2>Aller à la page</h2>
+                <label>Numéro de page, de 1 à {notebook.pageIds.length}
+                  <input name="number" type="number" inputMode="numeric" min={1} max={notebook.pageIds.length} defaultValue={notebook.pageIds.indexOf(page.id) + 1} autoFocus onFocus={(e) => e.target.select()} />
+                </label>
+              </>
             ) : dialog.kind === 'orient' ? (
               <>
                 <h2>Orientation de cette page</h2>

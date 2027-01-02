@@ -13,8 +13,8 @@ import { wantPdf, imageFor, onAssetReady, pdfBackground } from './assets'
 
 export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand' | 'capture'
 export interface Area { x: number; y: number; w: number; h: number }
-export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean; wholeStroke?: boolean; compass?: boolean; marks?: boolean /* bords gradués, affichés sauf refus */ }
-export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[]; center(): XY; addNote(color: string): void; copy(): Element[]; paste(els: Element[]): void }
+export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; reading?: boolean /* tout contact fait seulement défiler */; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean; wholeStroke?: boolean; compass?: boolean; marks?: boolean /* bords gradués, affichés sauf refus */ }
+export interface CanvasHandle { zoom(k: number): void; fit(mode?: 'width' | 'page'): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[]; center(): XY; addNote(color: string): void; copy(): Element[]; paste(els: Element[]): void }
 interface Props { /** Rang de la page dans son cahier. */ index: number; /** Toutes les pages du cahier. */ stack: Page[]; /** Le défilement continu a amené une autre page au milieu de l'écran. */ onScrollTo(id: string): void; page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; /** Un trait ou un arc vient d'être tracé avec un instrument. */ onTraced?(id: string): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void; /** Une image a été touchée : on la prend en main. */ onPick(id: string): void; /** Décolle l'image de fond de la page pour la prendre en main. */ onLift(): ImageElement | undefined }
 
 type Action =
@@ -292,11 +292,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (P.current.settings.compass) drawCompass(c, compass.current, v.s)
   }
 
-  function fit() {
+  /** Sans précision : toute la page si la tablette est droite, toute la largeur si elle est couchée. */
+  function fit(mode?: 'width' | 'page') {
     const w = wrap.current!.clientWidth, h = wrap.current!.clientHeight, p = P.current.page.paper
     // En continu, la page la plus large du document doit tenir dans l'écran.
     const wide = continuous() ? Math.max(p.width, ...P.current.stack.map((q) => q.paper.width)) : p.width
-    const s = Math.max(0.1, Math.min((w - 24) / (wide * MM), w > h ? Infinity : (h - 24) / (p.height * MM), 2))
+    const whole = (h - 24) / (p.height * MM)
+    const s = mode === 'width' ? Math.max(0.1, Math.min((w - 24) / (wide * MM), 8))
+      : mode === 'page' ? Math.max(0.1, Math.min((w - 24) / (p.width * MM), whole))
+        : Math.max(0.1, Math.min((w - 24) / (wide * MM), w > h ? Infinity : whole, 2))
     view.current = { s, x: (w - p.width * MM * s) / 2, y: 12 }
     const cx = (p.width * MM) / 2, cy = Math.min(p.height * MM, (h / s) / 2)
     poses.current = { ruler: { x: cx, y: cy, angle: 0 }, square: { x: cx - SQUARE / 2, y: cy + 100, angle: 0 }, protractor: { x: cx, y: cy + 80, angle: 0 } }
@@ -557,6 +561,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (ev.pointerType === 'pen') penAt.current = Date.now()
     const start = (a: Action) => { action.current = { id: ev.pointerId, a } }
 
+    if (st.reading) { samples.current = []; follow(s); return start({ k: 'pan', last: s, from: s }) }
     // La poignée de rotation de l'image choisie.
     const picture = st.tool === 'lasso' ? chosenImage(P.current.page.elements) : undefined
     if (picture && dist(w, turnHandle(bounds([picture])!)) < 34 / view.current.s) {
@@ -661,7 +666,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     // Samsung : bouton du S Pen enfoncé, le contact arrive sans « pointerdown », seulement des mouvements.
     if (ev.pointerType === 'pen') {
       if (cur?.loose && !(ev.buttons & 1)) return up(e)
-      if (!cur && ev.buttons & 1 && !penDown.current && !editingRef.current) {
+      if (!cur && ev.buttons & 1 && !penDown.current && !editingRef.current && !P.current.settings.reading) {
         cur = action.current = { id: ev.pointerId, loose: true, a: { k: 'erase', els: P.current.page.elements } }
       }
     }

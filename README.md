@@ -1,7 +1,7 @@
 # Civil Notes AI
 
 Cahier numérique pour tablette, pensé pour les études en génie civil (cible : Samsung Galaxy Tab S9 FE avec S Pen).
-**Version 0.63.0.** Règle, équerre, rapporteur et compas sont rangés dans l’onglet Outils.
+**Version 0.64.0.** Affichage : Largeur, Page entière, Aller à la page, Mode lecture.
 
 Application en ligne : https://orax2122-web.github.io/civil-notes-ai/
 
