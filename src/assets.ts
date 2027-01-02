@@ -69,11 +69,14 @@ export async function renderPdfPage(asset: string, index: number, maxSide = 2400
 const rendered = new Map<string, HTMLCanvasElement | null>()
 export function pdfBackground(asset: string, index: number): HTMLCanvasElement | null {
   const key = `${asset}:${index}`
+  // Une page revue passe en fin de file : ce sont les plus anciennes qu'on oublie.
+  const kept = rendered.get(key)
+  if (kept) { rendered.delete(key); rendered.set(key, kept) }
   if (!rendered.has(key)) {
     rendered.set(key, null)
     renderPdfPage(asset, index).then((cv) => {
       rendered.set(key, cv)
-      for (const k of rendered.keys()) if (rendered.size > 4 && k !== key) rendered.delete(k)
+      for (const k of rendered.keys()) if (rendered.size > 6 && k !== key) rendered.delete(k)
       notify()
     }, () => {})
   }

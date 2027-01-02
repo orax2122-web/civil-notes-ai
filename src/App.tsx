@@ -4,7 +4,7 @@ import { diff, load, write } from './db'
 import { DEFAULT_PAPER, MM, TEMPLATES, mergeById, mergeLibrary, newPage, parseBackup, search, uid, withoutTrash, BOOKMARK_COLORS, NOTE_COLORS, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
 import { canChoosePlace, saveFile } from './files'
 import { capture, exportPdf, pngBytes, renderPage } from './export'
-import { imageFor, addAsset, preparePhoto, readPdf } from './assets'
+import { pdfBackground, imageFor, addAsset, preparePhoto, readPdf } from './assets'
 import { makeBackup, restoreAssets } from './backup'
 import { ImageEditor } from './ImageEditor'
 import { Calculator } from './Calculator'
@@ -304,6 +304,20 @@ export default function App() {
     for (let i = 0; pending.current && i < 100; i++) await new Promise((r) => setTimeout(r, 50))
   }))
 
+  // Les pages voisines sont préparées d'avance : tourner la page les affiche aussitôt.
+  useEffect(() => {
+    const page = libRef.current?.pages.find((p) => p.id === pageId), notebook = libRef.current?.notebooks.find((n) => n.id === page?.notebookId)
+    if (!page || !notebook) return
+    const timer = setTimeout(() => {
+      const at = notebook.pageIds.indexOf(page.id)
+      for (const id of [notebook.pageIds[at + 1], notebook.pageIds[at - 1]]) {
+        const next = libRef.current.pages.find((p) => p.id === id)
+        if (next?.pdf) pdfBackground(next.pdf.asset, next.pdf.index)
+        if (next?.bg) imageFor(next.bg.asset)
+      }
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [pageId, !lib])
   if (!lib || !page || !notebook) return <Loading />
 
   const index = notebook.pageIds.indexOf(page.id)
@@ -1185,7 +1199,7 @@ export default function App() {
           {page.sheet ? (
             <SheetView key={page.id} sheet={page.sheet} onChange={(sheet) => patchPage(page.id, { sheet })} onNotice={setNotice} />
           ) : (
-          <Canvas ref={canvas} page={page} settings={settings} onChange={changeElements} onSelection={setSelected}
+          <Canvas ref={canvas} page={page} index={notebook?.pageIds.indexOf(page.id) ?? 0} settings={settings} onChange={changeElements} onSelection={setSelected}
             onComment={(at, old) => setDialog({ kind: 'comment', at, old })}
             onNote={(id) => setDialog({ kind: 'note', id })}
             onCapture={showCapture}

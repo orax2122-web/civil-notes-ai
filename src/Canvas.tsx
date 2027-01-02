@@ -1,3 +1,4 @@
+import { flipDirection } from './flip'
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { MM, uid, type Element, type Page, type PenTool, type Pt } from './model'
 import { bounds, dist, hits, lassoSelect, recognize, transform, cutStroke, type Ruler, type XY } from './geometry'
@@ -11,7 +12,7 @@ export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 
 export interface Area { x: number; y: number; w: number; h: number }
 export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean; wholeStroke?: boolean; compass?: boolean; marks?: boolean /* bords gradués, affichés sauf refus */ }
 export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[]; addNote(color: string): void; copy(): Element[]; paste(els: Element[]): void }
-interface Props { page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; /** Un trait ou un arc vient d'être tracé avec un instrument. */ onTraced?(id: string): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void }
+interface Props { /** Rang de la page dans son cahier. */ index: number; page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; /** Un trait ou un arc vient d'être tracé avec un instrument. */ onTraced?(id: string): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void }
 
 type Action =
   | { k: 'draw'; el: Element; hold?: number; rest?: XY; snapped?: { stroke: Extract<Element, { type: 'stroke' }>; at: XY }; edge?: (q: XY) => XY }
@@ -38,7 +39,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const tap = useRef<{ at: XY; t: number } | null>(null)
   const lastTap = useRef<{ at: XY; t: number } | null>(null)
   const preview = useRef<Element[]>([])
-  const twoFingers = useRef<{ from: number; to: number } | null>(null)
+  const twoFingers = useRef<{ from: XY; to: XY; zoom: number } | null>(null)
   const poses = useRef<Record<Kind, Ruler>>({ ruler: { x: 300, y: 300, angle: 0 }, square: { x: 200, y: 520, angle: 0 }, protractor: { x: 400, y: 600, angle: 0 } })
   /** Instruments posés sur la feuille, le dernier étant au-dessus. */
   const instruments = (): Instrument[] => {
@@ -258,6 +259,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
   const { paper, id } = props.page
   useEffect(() => { setSel([]); setEditing(null); action.current = null; fit() }, [id, paper.width, paper.height])
+  // La nouvelle page arrive en glissant, du côté où on la tourne.
+  const shownAt = useRef({ id, index: props.index })
+  useEffect(() => {
+    const before = shownAt.current
+    shownAt.current = { id, index: props.index }
+    if (before.id === id || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const from = props.index >= before.index ? 60 : -60
+    for (const cv of [base.current, top.current]) cv?.animate([{ transform: `translateX(${from}px)`, opacity: 0.35 }, { transform: 'none', opacity: 1 }], { duration: 170, easing: 'ease-out' })
+  }, [id])
   useEffect(() => { drawBase() })
 
   useEffect(() => {
@@ -350,9 +360,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   }
 
   /** Une feuille glissée bien au-delà de son bord fait passer à la page voisine. */
-  function flipped(drag: number): 0 | 1 | -1 {
-    const h = wrap.current!.clientHeight, bottom = view.current.y + P.current.page.paper.height * MM * view.current.s
-    return drag < -80 && bottom < h * 0.6 ? 1 : drag > 80 && view.current.y > h * 0.35 ? -1 : 0
+  /** La feuille a déjà suivi le geste : sa position de départ se retrouve en retirant le glissement. */
+  function flipped(dx: number, dy: number) {
+    const v = view.current, paper = P.current.page.paper, left = v.x - dx, top = v.y - dy
+    return flipDirection({ dx, dy, left, top, right: left + paper.width * MM * v.s, bottom: top + paper.height * MM * v.s, width: wrap.current!.clientWidth, height: wrap.current!.clientHeight })
   }
   /** Efface aussi entre deux positions : un geste rapide ne saute pas de traits. */
   function eraseTo(a: Extract<Action, { k: 'erase' }>, w: XY) {
@@ -466,7 +477,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         const after = [...touches.current.values()]
         const mid = (p: XY[]): XY => [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]
         const m0 = mid(before), m1 = mid(after)
-        twoFingers.current = { from: twoFingers.current?.from ?? m0[1], to: m1[1] }
+        twoFingers.current = { from: twoFingers.current?.from ?? m0, to: m1, zoom: twoFingers.current?.zoom ?? view.current.s }
         view.current.x += m1[0] - m0[0]; view.current.y += m1[1] - m0[1]
         zoomAt(dist(after[0], after[1]) / (dist(before[0], before[1]) || 1), m1[0], m1[1])
         return
@@ -543,7 +554,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const ev = e.nativeEvent
     touches.current.delete(ev.pointerId)
     if (twoFingers.current && !touches.current.size) {
-      const to = ev.type === 'pointerup' ? flipped(twoFingers.current.to - twoFingers.current.from) : 0
+      const g = twoFingers.current
+      // Un pincement pour agrandir ne tourne pas la page.
+      const to = ev.type === 'pointerup' && Math.abs(view.current.s / g.zoom - 1) < 0.08 ? flipped(g.to[0] - g.from[0], g.to[1] - g.from[1]) : 0
       twoFingers.current = null
       if (to) P.current.onFlip(to)
     }
@@ -571,7 +584,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (a.el && Math.abs(a.sweep) * compass.current.r > 4) { commit([...els, a.el]); P.current.onTraced?.(a.el.id) }
     }
     else if (a.k === 'erase') { if (a.els !== els) commit(a.els) }
-    else if (a.k === 'pan') { const to = flipped(screen(ev)[1] - a.from[1]); if (to) P.current.onFlip(to) }
+    else if (a.k === 'pan') { const at = screen(ev), to = ev.type === 'pointerup' ? flipped(at[0] - a.from[0], at[1] - a.from[1]) : 0; if (to) P.current.onFlip(to) }
     else if (a.k === 'lasso') setSel(lassoSelect(els, a.poly))
     else if (a.k === 'capture') {
       const area = { x: Math.min(a.from[0], a.to[0]), y: Math.min(a.from[1], a.to[1]), w: Math.abs(a.to[0] - a.from[0]), h: Math.abs(a.to[1] - a.from[1]) }
