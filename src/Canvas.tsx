@@ -7,7 +7,7 @@ import { bounds, dist, hits, lassoSelect, recognize, transform, cutStroke, type 
 import { changedArea, elementBox, overlaps, type Box } from './paint'
 import { arcPoints, drawCompass, grabCompass, openCompass, turned, type CompassPart, type CompassPose } from './compass'
 import { clear, drawInstrument, grab, settle, protractor, ruler, snapper, square, turn, SQUARE, type Instrument, type Kind } from './instruments'
-import { turnImageOnSheet } from './orient'
+import { frameOf, liftable, turnImageOnSheet } from './orient'
 import { drawBackground, drawElement, drawElements, drawPaper } from './render'
 import { wantPdf, imageFor, onAssetReady, pdfBackground } from './assets'
 
@@ -15,7 +15,7 @@ export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 
 export interface Area { x: number; y: number; w: number; h: number }
 export interface Settings { tool: Tool; color: string; size: number; eraser: number /* diamètre à l'écran */; finger: boolean; autoShape: boolean; ruler: boolean; square?: boolean; protractor?: boolean; wholeStroke?: boolean; compass?: boolean; marks?: boolean /* bords gradués, affichés sauf refus */ }
 export interface CanvasHandle { zoom(k: number): void; fit(): void; deselect(): void; remove(): void; duplicate(): void; recolor(c: string): void; select(ids: string[]): void; selected(): string[]; center(): XY; addNote(color: string): void; copy(): Element[]; paste(els: Element[]): void }
-interface Props { /** Rang de la page dans son cahier. */ index: number; /** Toutes les pages du cahier. */ stack: Page[]; /** Le défilement continu a amené une autre page au milieu de l'écran. */ onScrollTo(id: string): void; page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; /** Un trait ou un arc vient d'être tracé avec un instrument. */ onTraced?(id: string): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void; /** Une image a été touchée : on la prend en main. */ onPick(id: string): void }
+interface Props { /** Rang de la page dans son cahier. */ index: number; /** Toutes les pages du cahier. */ stack: Page[]; /** Le défilement continu a amené une autre page au milieu de l'écran. */ onScrollTo(id: string): void; page: Page; settings: Settings; onChange(els: Element[]): void; onSelection(n: number): void; onPen(): void; onComment(at: XY, old?: Element): void; onNote(id: string): void; onDoubleTap(): void; /** Un trait ou un arc vient d'être tracé avec un instrument. */ onTraced?(id: string): void; onCapture(area: Area): void; onFlip(direction: 1 | -1): void; /** Une image a été touchée : on la prend en main. */ onPick(id: string): void; /** Décolle l'image de fond de la page pour la prendre en main. */ onLift(): ImageElement | undefined }
 
 type Action =
   | { k: 'draw'; el: Element; hold?: number; rest?: XY; snapped?: { stroke: Extract<Element, { type: 'stroke' }>; at: XY }; edge?: (q: XY) => XY }
@@ -586,7 +586,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     const barrel = barrelDown(ev) || (ev.pointerType === 'pen' && Date.now() - hover.current < 150)
     const tool: Tool = barrel ? 'eraser' : st.tool
-    if (tool !== 'eraser' && tool !== 'capture' && imageUnder(s, false)) {
+    if (tool !== 'eraser' && tool !== 'capture' && (imageUnder(s, false) || backdrop(s, false))) {
       release()
       press.current = { id: ev.pointerId, at: s, timer: window.setTimeout(hold, 450) }
     }
@@ -656,7 +656,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       }
     }
     // Un appui long demande de ne pas bouger.
-    if (press.current?.id === ev.pointerId && dist(press.current.at, screen(ev)) > 8) release()
+    if (press.current?.id === ev.pointerId && dist(press.current.at, screen(ev)) > 14) release()
     let cur = action.current
     // Samsung : bouton du S Pen enfoncé, le contact arrive sans « pointerdown », seulement des mouvements.
     if (ev.pointerType === 'pen') {
@@ -746,6 +746,23 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return (imageAt(world(at)) as ImageElement | undefined) ?? null
   }
 
+  /** Le point touche-t-il l'image de fond d'une page qui n'est qu'une image importée ? */
+  function backdrop(at: XY, take: boolean): boolean {
+    let p = world(at)
+    if (continuous()) {
+      const all = sheets(), i = pageAt(all, p[1])
+      if (i !== anchor() && p[1] >= all[i].top && p[1] <= all[i].top + all[i].height) {
+        if (!liftable(P.current.stack[i])) return false
+        if (!take) return true
+        switchTo(i)
+        p = world(at)
+      }
+    }
+    if (!liftable(P.current.page)) return false
+    const f = frameOf(P.current.page)
+    return p[0] >= f.x && p[0] <= f.x + f.w && p[1] >= f.y && p[1] <= f.y + f.h
+  }
+
   /** La seule image sélectionnée, s'il y en a une. */
   const chosenImage = (els: Element[]) => (sel.current.length === 1 ? els.find((x): x is ImageElement => x.type === 'image' && x.id === sel.current[0]) : undefined)
   /**
@@ -773,7 +790,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (action.current?.a.k === 'draw') clearTimeout(action.current.a.hold)
     action.current = null
     samples.current = []
-    const image = imageUnder(held.at, true)
+    let image = imageUnder(held.at, true) ?? undefined
+    if (!image && backdrop(held.at, true)) flushSync(() => { image = P.current.onLift() })
     if (!image) return
     const els = P.current.page.elements
     preview.current = els

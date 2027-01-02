@@ -4,7 +4,7 @@ import { diff, load, write } from './db'
 import { DEFAULT_PAPER, MM, TEMPLATES, mergeById, mergeLibrary, newPage, parseBackup, search, uid, withoutTrash, BOOKMARK_COLORS, NOTE_COLORS, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
 import { canChoosePlace, saveFile } from './files'
 import { capture, exportPdf, pngBytes, renderPage } from './export'
-import { orientDocument, orientationOf, setOrientation, turnPage } from './orient'
+import { lift, liftable, orientDocument, orientationOf, setOrientation, turnPage } from './orient'
 import { imageFor, addAsset, preparePhoto, readPdf } from './assets'
 import { makeBackup, restoreAssets } from './backup'
 import { ImageEditor } from './ImageEditor'
@@ -511,6 +511,17 @@ export default function App() {
     setSettings((s) => ({ ...s, tool: 'lasso' }))
     setTimeout(() => canvas.current?.select([id]), 60)
     setNotice('Glissez l’image pour la déplacer. Pour la tourner : deux doigts, ou la poignée ronde.')
+  }
+
+  function liftBackground(): ImageElement | undefined {
+    const current = libRef.current.pages.find((x) => x.id === page!.id)
+    // « page » peut dater d'avant un changement de page par défilement : on relit la bibliothèque.
+    const target = current && liftable(current) ? current : undefined
+    if (!target) return
+    const next = lift(target, uid())
+    history.current.delete(target.id)
+    patchPage(target.id, { bg: undefined, frame: undefined, elements: next.elements })
+    return next.elements[0] as ImageElement
   }
 
   async function insertImage(f: File) {
@@ -1223,6 +1234,7 @@ export default function App() {
             onFlip={flip}
             onTraced={setTraced}
             onPick={takeInHand}
+            onLift={liftBackground}
             onDoubleTap={() => {
               const erasing = settings.tool === 'eraser'
               if (!erasing) lastPen.current = settings.tool

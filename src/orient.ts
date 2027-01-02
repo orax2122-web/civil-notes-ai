@@ -87,3 +87,13 @@ export function orientDocument(page: Page, to: Orientation): Page {
   // Une page déjà tournée à droite revient d'où elle vient.
   return full.frame?.turn === 90 ? turnPage(turnPage(turnPage(full))) : turnPage(full)
 }
+
+/** Une image importée seule est le fond de sa page : on peut la décoller pour la déplacer. */
+export const liftable = (p: Page) => !!p.bg && /\.(jpe?g|png|webp|gif|bmp|avif|svg)$/i.test(p.bg.name)
+
+/** Le fond devient une image posée sur la feuille, un peu réduite pour avoir la place de la bouger ; les traits restent dessus. */
+export function lift(p: Page, id: string): Page {
+  const f = frameOf(p), k = 0.85
+  const image: ImageElement = { id, type: 'image', color: '', size: 0, asset: p.bg!.asset, x: f.x + (f.w * (1 - k)) / 2, y: f.y + (f.h * (1 - k)) / 2, w: f.w * k, h: f.h * k, rotate: f.turn, crop: { l: 0, t: 0, r: 0, b: 0 }, brightness: 1 }
+  return { ...p, bg: undefined, frame: undefined, elements: [image, ...p.elements] }
+}
