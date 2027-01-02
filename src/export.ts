@@ -2,7 +2,7 @@ import { BlendMode, PDFDocument, PDFHexString, PDFName, degrees } from 'pdf-lib'
 import { imageFor, loadImage, renderPdfPage } from './assets'
 import { getAsset } from './db'
 import { MM, type Element, type Page } from './model'
-import { drawElement, drawElements, drawPaper, isHighlight } from './render'
+import { drawBackground, drawElement, drawElements, drawPaper, isHighlight } from './render'
 
 const PT = 72 / 25.4
 
@@ -27,8 +27,8 @@ export async function renderPage(page: Page, k = 2) {
   const { cv, c } = canvas(page, k)
   drawPaper(c, page.paper)
   const bg = page.bg && imageFor(page.bg.asset)
-  if (bg) c.drawImage(bg, 0, 0, page.bg!.width * MM, page.bg!.height * MM)
-  if (page.pdf) c.drawImage(await renderPdfPage(page.pdf.asset, page.pdf.index, Math.min(2400, Math.max(200, cv.width, cv.height))), 0, 0, page.paper.width * MM, page.paper.height * MM)
+  if (bg) drawBackground(c, page, bg, page.bg!.width * MM, page.bg!.height * MM)
+  if (page.pdf) drawBackground(c, page, await renderPdfPage(page.pdf.asset, page.pdf.index, Math.min(2400, Math.max(200, cv.width, cv.height))), page.paper.width * MM, page.paper.height * MM)
   drawElements(c, page.elements)
   return cv
 }
@@ -67,7 +67,31 @@ export async function exportPdf(pages: Page[]): Promise<Uint8Array> {
     }
     const comments = page.elements.filter((e): e is Extract<Element, { type: 'comment' }> => e.type === 'comment')
     let target
-    if (page.pdf && src) {
+    const layerOrder = async (paint: (els: Element[], blendMode: BlendMode) => Promise<void>) => {
+      const ink = page.elements.filter((e) => e.type !== 'comment')
+      await paint(ink.filter((e) => e.type === 'image'), BlendMode.Normal)
+      await paint(ink.filter(isHighlight), BlendMode.Multiply)
+      await paint(ink.filter((e) => e.type !== 'image' && !isHighlight(e)), BlendMode.Normal)
+    }
+    const original = page.pdf && src ? src.getPage(page.pdf.index) : null
+    if (page.frame && original?.node.Contents()) {
+      // Page changée d'orientation : l'original est replacé sur la nouvelle feuille, son texte est conservé.
+      const f = page.frame, W = page.paper.width * PT, H = page.paper.height * PT, unit = PT / MM
+      const box = original.getCropBox()
+      const embedded = await out.embedPage(original, { left: box.x, bottom: box.y, right: box.x + box.width, top: box.y + box.height })
+      target = out.addPage([W, H])
+      await preload(page)
+      const turn = (((original.getRotation().angle + f.turn) % 360) + 360) % 360
+      const X = f.x * unit, Y = H - (f.y + f.h) * unit, fw = f.w * unit, fh = f.h * unit
+      const [x, y] = turn === 90 ? [X, Y + fh] : turn === 180 ? [X + fw, Y + fh] : turn === 270 ? [X + fw, Y] : [X, Y]
+      target.drawPage(embedded, { x, y, width: turn % 180 ? fh : fw, height: turn % 180 ? fw : fh, rotate: degrees(-turn) })
+      await layerOrder(async (els, blendMode) => {
+        if (!els.length) return
+        const { cv, c } = canvas(page, 2.5)
+        for (const e of els) drawElement(c, e)
+        target!.drawImage(await out.embedPng(await bytes(cv, 'image/png')), { x: 0, y: 0, width: W, height: H, blendMode })
+      })
+    } else if (page.pdf && src && !page.frame) {
       const [copy] = await out.copyPages(src, [page.pdf.index])
       target = out.addPage(copy)
       await preload(page)
@@ -83,10 +107,7 @@ export async function exportPdf(pages: Page[]): Promise<Uint8Array> {
         for (const e of els) drawElement(c, e)
         target!.drawImage(await out.embedPng(await bytes(cv, 'image/png')), { ...at, width: vw, height: vh, rotate: degrees(turn), blendMode })
       }
-      const ink = page.elements.filter((e) => e.type !== 'comment')
-      await layer(ink.filter((e) => e.type === 'image'), BlendMode.Normal)
-      await layer(ink.filter(isHighlight), BlendMode.Multiply)
-      await layer(ink.filter((e) => e.type !== 'image' && !isHighlight(e)), BlendMode.Normal)
+      await layerOrder(layer)
     } else {
       target = out.addPage([page.paper.width * PT, page.paper.height * PT])
       const cv = await renderPage({ ...page, elements: page.elements.filter((e) => e.type !== 'comment') })

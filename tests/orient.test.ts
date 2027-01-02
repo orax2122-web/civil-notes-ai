@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_PAPER, MM, newPage, type Element, type Page } from '../src/model'
+import { orientationOf, setOrientation, turnPage } from '../src/orient'
+
+const ink: Element = { id: 'a', type: 'stroke', tool: 'ball', color: '#000', size: 2, pts: [[10, 20, 0.5], [110, 220, 0.5]] }
+const doc: Page = { ...newPage('n', DEFAULT_PAPER), pdf: { asset: 'x', index: 0, text: '' }, elements: [ink] }
+const W = DEFAULT_PAPER.width * MM, H = DEFAULT_PAPER.height * MM
+const pts = (p: Page) => (p.elements[0] as Extract<Element, { type: 'stroke' }>).pts.flat()
+
+describe('portrait et paysage', () => {
+  it('ajuste le document à la feuille et revient exactement à la page d’avant', () => {
+    const wide = setOrientation(doc, 'paysage')
+    expect(orientationOf(wide)).toBe('paysage')
+    expect(wide.frame!.h).toBeCloseTo(W)
+    expect(wide.frame!.w / wide.frame!.h).toBeCloseTo(W / H)
+    // Le trait reste au même endroit du document.
+    expect((pts(wide)[0] - wide.frame!.x) / wide.frame!.w).toBeCloseTo(10 / W)
+    const back = setOrientation(wide, 'portrait')
+    expect(back.frame!.w).toBeCloseTo(W)
+    expect(back.frame!.x).toBeCloseTo(0)
+    pts(back).forEach((v, i) => expect(v).toBeCloseTo(pts(doc)[i]))
+    expect(setOrientation(doc, 'portrait')).toBe(doc)
+  })
+  it('tourne la page et ses annotations, quatre quarts de tour ne changent rien', () => {
+    const once = turnPage(doc)
+    expect(once.frame).toMatchObject({ turn: 90, w: H, h: W })
+    expect(pts(once)[0]).toBeCloseTo(H - 20)
+    expect(pts(once)[1]).toBeCloseTo(10)
+    const full = turnPage(turnPage(turnPage(once)))
+    expect(full.frame!.turn).toBe(0)
+    expect(full.frame!.x).toBeCloseTo(0)
+    pts(full).forEach((v, i) => expect(v).toBeCloseTo(pts(doc)[i]))
+  })
+})

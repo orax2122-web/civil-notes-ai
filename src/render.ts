@@ -1,5 +1,5 @@
 import { getStroke } from 'perfect-freehand'
-import { MM, type Element, type ImageElement, type Paper } from './model'
+import { type Page, MM, type Element, type ImageElement, type Paper } from './model'
 import { hits, outline } from './geometry'
 import { imageFor } from './assets'
 
@@ -186,5 +186,17 @@ export function drawImage(c: CanvasRenderingContext2D, e: ImageElement, img: Can
   const side = e.rotate % 180 !== 0
   const w = side ? fullH : fullW, h = side ? fullW : fullH
   c.drawImage(img, -w / 2, -h / 2, w, h)
+  c.restore()
+}
+
+/** Fond d'une page importée (PDF, Word, image) : à sa place et dans son sens. `w`, `h` : taille tant qu'on n'a rien changé. */
+export function drawBackground(c: CanvasRenderingContext2D, page: Page, image: CanvasImageSource, w: number, h: number) {
+  const f = page.frame
+  if (!f) return c.drawImage(image, 0, 0, w, h)
+  const [iw, ih] = f.turn % 180 ? [f.h, f.w] : [f.w, f.h]
+  c.save()
+  c.translate(f.x + f.w / 2, f.y + f.h / 2)
+  c.rotate((f.turn * Math.PI) / 180)
+  c.drawImage(image, -iw / 2, -ih / 2, iw, ih)
   c.restore()
 }

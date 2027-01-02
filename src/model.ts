@@ -69,6 +69,8 @@ export interface Page {
   pdf?: { asset: string; index: number; text: string }
   /** Page issue de Word ou PowerPoint : image de la page (mm) et fichier d'origine. */
   bg?: { asset: string; source: string; name: string; width: number; height: number; text: string; notes?: string }
+  /** Place du document sur la feuille après un changement d'orientation (unités de la feuille). */
+  frame?: { turn: 0 | 90 | 180 | 270; x: number; y: number; w: number; h: number }
   /** Page affichant un classeur Excel ou CSV. */
   sheet?: SheetData
   /** Fichier d'origine gardé avec la page (texte, son, format non affichable…). */

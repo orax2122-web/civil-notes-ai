@@ -7,7 +7,7 @@ import { bounds, dist, hits, lassoSelect, recognize, transform, cutStroke, type 
 import { changedArea, elementBox, overlaps, type Box } from './paint'
 import { arcPoints, drawCompass, grabCompass, openCompass, turned, type CompassPart, type CompassPose } from './compass'
 import { clear, drawInstrument, grab, settle, protractor, ruler, snapper, square, turn, SQUARE, type Instrument, type Kind } from './instruments'
-import { drawElement, drawElements, drawPaper } from './render'
+import { drawBackground, drawElement, drawElements, drawPaper } from './render'
 import { wantPdf, imageFor, onAssetReady, pdfBackground } from './assets'
 
 export type Tool = PenTool | 'eraser' | 'lasso' | 'line' | 'rect' | 'ellipse' | 'text' | 'comment' | 'hand' | 'capture'
@@ -172,9 +172,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   function drawOther(c: CanvasRenderingContext2D, page: Page) {
     drawPaper(c, page.paper)
     const bg = page.bg ? imageFor(page.bg.asset) : null
-    if (bg) c.drawImage(bg, 0, 0, page.bg!.width * MM, page.bg!.height * MM)
+    if (bg) drawBackground(c, page, bg, page.bg!.width * MM, page.bg!.height * MM)
     const pdf = page.pdf ? pdfBackground(page.pdf.asset, page.pdf.index) : null
-    if (pdf) c.drawImage(pdf, 0, 0, page.paper.width * MM, page.paper.height * MM)
+    if (pdf) drawBackground(c, page, pdf, page.paper.width * MM, page.paper.height * MM)
     drawElements(c, page.elements)
   }
 
@@ -201,7 +201,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       for (let i = range[0]; i <= range[1]; i++) if (i !== here) around.push([P.current.stack[i], all[i]])
     }
     request(range[0], range[1])
-    const key = [page.id, page.paper, page.bookmark, bg, pdf, hidden, v.s, v.x, v.y, d, cv.width, cv.height,
+    const key = [page.id, page.paper, page.frame, page.bookmark, bg, pdf, hidden, v.s, v.x, v.y, d, cv.width, cv.height,
       ...around.flatMap(([p]) => [p, p.pdf ? pdfBackground(p.pdf.asset, p.pdf.index) : p.bg ? imageFor(p.bg.asset) : null])]
     const last = painted.current
     const area = !last || key.some((k, i) => k !== last.key[i]) ? 'all' : changedArea(last.els, els)
@@ -230,10 +230,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       c.restore()
     }
     drawPaper(c, page.paper)
-    if (page.bg && bg) c.drawImage(bg, 0, 0, page.bg.width * MM, page.bg.height * MM)
+    if (page.bg && bg) drawBackground(c, page, bg, page.bg.width * MM, page.bg.height * MM)
     if (page.pdf) {
       const w = page.paper.width * MM, h = page.paper.height * MM
-      if (pdf) c.drawImage(pdf, 0, 0, w, h)
+      if (pdf) drawBackground(c, page, pdf, w, h)
       else { c.fillStyle = '#64748b'; c.font = '20px system-ui'; c.fillText('Chargement du PDF…', 30, 50) }
     }
     if (hidden) els = els.filter((e) => e.id !== hidden)
@@ -280,7 +280,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
   function fit() {
     const w = wrap.current!.clientWidth, h = wrap.current!.clientHeight, p = P.current.page.paper
-    const s = Math.max(0.1, Math.min((w - 24) / (p.width * MM), w > h ? Infinity : (h - 24) / (p.height * MM), 2))
+    // En continu, la page la plus large du document doit tenir dans l'écran.
+    const wide = continuous() ? Math.max(p.width, ...P.current.stack.map((q) => q.paper.width)) : p.width
+    const s = Math.max(0.1, Math.min((w - 24) / (wide * MM), w > h ? Infinity : (h - 24) / (p.height * MM), 2))
     view.current = { s, x: (w - p.width * MM * s) / 2, y: 12 }
     const cx = (p.width * MM) / 2, cy = Math.min(p.height * MM, (h / s) / 2)
     poses.current = { ruler: { x: cx, y: cy, angle: 0 }, square: { x: cx - SQUARE / 2, y: cy + 100, angle: 0 }, protractor: { x: cx, y: cy + 80, angle: 0 } }

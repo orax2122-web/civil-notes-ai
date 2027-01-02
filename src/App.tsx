@@ -4,6 +4,7 @@ import { diff, load, write } from './db'
 import { DEFAULT_PAPER, MM, TEMPLATES, mergeById, mergeLibrary, newPage, parseBackup, search, uid, withoutTrash, BOOKMARK_COLORS, NOTE_COLORS, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
 import { canChoosePlace, saveFile } from './files'
 import { capture, exportPdf, pngBytes, renderPage } from './export'
+import { orientationOf, setOrientation, turnPage } from './orient'
 import { imageFor, addAsset, preparePhoto, readPdf } from './assets'
 import { makeBackup, restoreAssets } from './backup'
 import { ImageEditor } from './ImageEditor'
@@ -52,6 +53,7 @@ type Dialog =
   | { kind: 'name'; title: string; value: string; ok(v: string): void }
   | { kind: 'confirm'; title: string; ok(): void }
   | { kind: 'paper' }
+  | { kind: 'orient' }
   | { kind: 'saveas' }
   | { kind: 'capture'; image: HTMLCanvasElement; url: string; whole?: boolean }
   | { kind: 'sheetmode'; name: string; choose(mode: 'pdf' | 'table' | null): void }
@@ -735,6 +737,15 @@ export default function App() {
     return info.map((x, i) => ({ ...newPage(id, { ...DEFAULT_PAPER, template: 'blank', width: x.width, height: x.height, margin: 0 }), pdf: { asset: asset.id, index: i, text: x.text } }))
   }
 
+  /** Nouvelle orientation : la feuille, la place du document et les annotations changent ensemble. */
+  function reshape(next: Page) {
+    setDialog(null)
+    if (next === page) return
+    // Les traits annulables appartiennent à l'ancienne feuille.
+    history.current.delete(page!.id)
+    patchPage(page!.id, { paper: next.paper, frame: next.frame, elements: next.elements })
+  }
+
   /** Applique les corrections : une copie « (modifié) » est créée, l'original et son cahier restent intacts. */
   async function applyText(edits: Map<number, string>) {
     const bg = page!.bg!, kind = officeKind!
@@ -756,6 +767,7 @@ export default function App() {
       addNotebookWith(base, (id) => bgs.map((next, i): Page => ({
         ...newPage(id, { ...DEFAULT_PAPER, template: 'blank', width: next.width, height: next.height, margin: 0 }), bg: next,
         elements: (before[i]?.elements ?? []).map((e) => ({ ...e, id: uid() })),
+        ...(before[i]?.frame ? { paper: before[i].paper, frame: before[i].frame } : {}),
       })), notebook!.folderId)
       setNotice(`« ${base} » créé. L’original est intact.${rendered.length < before.length ? ' Le document a moins de pages : vérifiez vos annotations.' : ''}`)
     } catch (e) {
@@ -766,7 +778,7 @@ export default function App() {
 
   /** Retouche d'une image importée : un nouveau fond est calculé, le fichier d'origine est conservé. */
   function retouchImage() {
-    setEditImage({ id: 'fond', type: 'image', color: '#000000', size: 1, x: 0, y: 0, w: page!.paper.width * MM, h: page!.paper.height * MM, asset: page!.bg!.asset, rotate: 0, crop: { l: 0, t: 0, r: 0, b: 0 }, brightness: 1 })
+    setEditImage({ id: 'fond', type: 'image', color: '#000000', size: 1, x: 0, y: 0, w: page!.frame ? page!.bg!.width * MM : page!.paper.width * MM, h: page!.frame ? page!.bg!.height * MM : page!.paper.height * MM, asset: page!.bg!.asset, rotate: 0, crop: { l: 0, t: 0, r: 0, b: 0 }, brightness: 1 })
   }
   async function applyImage(img: ImageElement) {
     setEditImage(null)
@@ -781,7 +793,12 @@ export default function App() {
     drawImage(c, { ...img, w: cv.width, h: cv.height }, src)
     const asset = await addAsset(bg.name, 'image/jpeg', await jpegOf(cv))
     const width = img.w / MM, height = img.h / MM
-    patchPage(id, { bg: { ...bg, asset: asset.id, width, height }, paper: { ...paper, width, height } })
+    const f = page!.frame
+    if (f) {
+      // La feuille garde son orientation : l'image retouchée est ajustée à la place de l'ancienne.
+      const [w, h] = f.turn % 180 ? [img.h, img.w] : [img.w, img.h], k = Math.min(f.w / w, f.h / h)
+      patchPage(id, { bg: { ...bg, asset: asset.id, width, height }, frame: { turn: f.turn, x: f.x + (f.w - w * k) / 2, y: f.y + (f.h - h * k) / 2, w: w * k, h: h * k } })
+    } else patchPage(id, { bg: { ...bg, asset: asset.id, width, height }, paper: { ...paper, width, height } })
     setNotice('Image retouchée. Le fichier d’origine est conservé.')
   }
 
@@ -1054,7 +1071,7 @@ export default function App() {
                 <button onClick={() => setHomeWallpaper(null)}>Retirer le fond</button>
               </>}
             </>)}</div>
-            {group('Page', command('paper', 'Modèle de page', () => (page.pdf || page.bg || page.sheet ? setNotice('Le format d’une page importée ne se change pas.') : setDialog({ kind: 'paper' }))))}
+            {group('Page', command('paper', 'Modèle de page', () => (page.pdf || page.bg || page.sheet ? setDialog({ kind: 'orient' }) : setDialog({ kind: 'paper' }))))}
             <div data-stay className="contents">{group('Thème', <>
               {command(dark ? 'sun' : 'moon', dark ? 'Mode clair' : 'Mode sombre', () => setDark(!dark))}
               {THEMES.map(([id, name, back, accent]) => <button key={id} className="theme-swatch" aria-label={`Thème ${name}`} title={name} aria-pressed={dark && palette === id} style={{ background: `linear-gradient(135deg, ${back} 55%, ${accent} 55%)` }} onClick={() => { setPalette(id); setDark(true) }} />)}
@@ -1273,6 +1290,7 @@ export default function App() {
             {lib.notebooks.filter((n) => n.id !== notebook.id).map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
           </select>
         )}
+        {!page.sheet && !page.file && <button onClick={() => setDialog({ kind: 'orient' })}>Orientation…</button>}
         <button onClick={deletePage}>Supprimer la page</button>
       </footer>
 
@@ -1388,6 +1406,16 @@ export default function App() {
             ) : dialog.kind === 'saveas' ? (
               <SaveAs name={notebook.name} original={officeKind} sheet={!page.sheet ? 'none' : /\.(csv|tsv)$/i.test(page.sheet.name) ? 'csv' : 'xlsx'}
                 folders={lib.folders} folder={copyFolder === undefined ? notebook.folderId : copyFolder} onFolder={setCopyFolder} onClose={() => setDialog(null)} />
+            ) : dialog.kind === 'orient' ? (
+              <>
+                <h2>Orientation de cette page</h2>
+                <div className="row">
+                  {(['portrait', 'paysage'] as const).map((o) => <button key={o} aria-pressed={orientationOf(page) === o} onClick={() => reshape(setOrientation(page, o))}>{o === 'portrait' ? 'Portrait' : 'Paysage'}</button>)}
+                </div>
+                <p>Le contenu reste à l’endroit ; s’il s’agit d’un document, il est ajusté à la feuille et des marges apparaissent pour écrire.</p>
+                <div className="row"><button onClick={() => reshape(turnPage(page))}>⟳ Pivoter d’un quart de tour</button></div>
+                <p>Toute la page tourne, par exemple pour un document scanné de travers.</p>
+              </>
             ) : dialog.kind === 'paper' ? (
               <PaperForm paper={page.paper} onChange={(paper) => patchPage(page.id, { paper })} />
             ) : (
