@@ -112,7 +112,7 @@ assert.ok(Math.max(...ys) - Math.min(...ys) < 0.01, 'règle')
 
 // Compas : la mine tournée d'un tour trace un cercle de rayon constant.
 {
-  await click('Règle'); await click('Affichage'); await click('Compas')
+  await click('Règle'); await click('Compas')
   const R = 40 * 96 / 25.4, cx = (210 * 96 / 25.4) / 2, cy = Math.min(297 * 96 / 25.4, c.height / zoom / 2)
   const onScreen = (a) => [c.width / 2 + R * zoom * Math.cos(a), 12 + (cy + R * Math.sin(a)) * zoom]
   const before = (await elements()).length
@@ -133,7 +133,6 @@ assert.ok(Math.max(...ys) - Math.min(...ys) < 0.01, 'règle')
   await click('Fermer')
   await click('Accueil')
   assert.equal(await page.getByRole('button', { name: 'Stylo', exact: true }).getAttribute('aria-pressed'), 'true', 'retour au stylo')
-  await click('Affichage')
   await click('Compas'); await click('Règle')
 }
 

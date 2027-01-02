@@ -1048,6 +1048,12 @@ export default function App() {
         )}
         {ribbon === 'tools' && (
           <>
+            {!page.sheet && group('Instruments', <>
+              <button title="Règle" aria-label="Règle" aria-pressed={settings.ruler} onClick={() => set({ ruler: !settings.ruler })}><Icon name="regle" />Règle</button>
+              <button title="Équerre" aria-label="Équerre" aria-pressed={!!settings.square} onClick={() => set({ square: !settings.square })}><Icon name="square" />Équerre</button>
+              <button title="Compas" aria-label="Compas" aria-pressed={!!settings.compass} onClick={() => set({ compass: !settings.compass })}><Icon name="compass" />Compas</button>
+              <button title="Rapporteur" aria-label="Rapporteur" aria-pressed={!!settings.protractor} onClick={() => set({ protractor: !settings.protractor })}><Icon name="protractor" />Rapporteur</button>
+            </>)}
             {group('Calcul', <>
               <span data-stay className="contents">{command('calc', 'Calculatrice scientifique', () => { setHome(false); setDiag(false); setSciRequest(null); setSci(true) })}</span>
               <span data-stay className="contents">{command('book', 'Formulaire', () => { setHome(false); setDiag(false); setSciRequest({ section: 'formulas', at: Date.now() }); setSci(true) })}</span>
@@ -1065,19 +1071,15 @@ export default function App() {
         )}
         {ribbon === 'view' && (
           <>
-            {page.sheet ? <p>Feuille de calcul : pas de zoom ni d’instruments.</p> : <>
+            {page.sheet ? <p>Feuille de calcul : pas de zoom.</p> : <>
               {group('Zoom', <>
                 <button aria-label="Zoom arrière" title="Zoom arrière" onClick={() => canvas.current?.zoom(1 / 1.25)}>−</button>
                 <button aria-label="Ajuster à l'écran" title="Ajuster à l'écran" onClick={() => canvas.current?.fit()}>⤢</button>
                 <button aria-label="Zoom avant" title="Zoom avant" onClick={() => canvas.current?.zoom(1.25)}>+</button>
               </>)}
-              {group('Instruments', <>
+              {group('Repères', <>
                 <button aria-pressed={settings.marks !== false} onClick={() => set({ marks: settings.marks === false })}>Bords gradués (cm)</button>
-                <button title="Règle" aria-label="Règle" aria-pressed={settings.ruler} onClick={() => set({ ruler: !settings.ruler })}><Icon name="regle" />Règle</button>
-                <button title="Équerre" aria-label="Équerre" aria-pressed={!!settings.square} onClick={() => set({ square: !settings.square })}><Icon name="square" />Équerre</button>
-                <button title="Compas" aria-label="Compas" aria-pressed={!!settings.compass} onClick={() => set({ compass: !settings.compass })}><Icon name="compass" />Compas</button>
-                <button title="Rapporteur" aria-label="Rapporteur" aria-pressed={!!settings.protractor} onClick={() => set({ protractor: !settings.protractor })}><Icon name="protractor" />Rapporteur</button>
-                                              </>)}
+              </>)}
             </>}
                       </>
         )}
