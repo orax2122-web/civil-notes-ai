@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PAPER, MM, newPage, type Element, type Page } from '../src/model'
-import { orientationOf, setOrientation, turnPage } from '../src/orient'
+import { orientDocument, orientationOf, setOrientation, turnPage } from '../src/orient'
 
 const ink: Element = { id: 'a', type: 'stroke', tool: 'ball', color: '#000', size: 2, pts: [[10, 20, 0.5], [110, 220, 0.5]] }
 const doc: Page = { ...newPage('n', DEFAULT_PAPER), pdf: { asset: 'x', index: 0, text: '' }, elements: [ink] }
@@ -30,5 +30,17 @@ describe('portrait et paysage', () => {
     expect(full.frame!.turn).toBe(0)
     expect(full.frame!.x).toBeCloseTo(0)
     pts(full).forEach((v, i) => expect(v).toBeCloseTo(pts(doc)[i]))
+  })
+  it('tourne la page du document pour la mettre en paysage, puis la remet', () => {
+    const wide = orientDocument(doc, 'paysage')
+    expect(wide.frame).toMatchObject({ turn: 90, x: 0, y: 0, w: H, h: W })
+    const back = orientDocument(wide, 'portrait')
+    expect(back.frame!.turn).toBe(0)
+    pts(back).forEach((v, i) => expect(v).toBeCloseTo(pts(doc)[i]))
+    // Une page mise en paysage avec des marges (version 0.58) est tournée à son tour.
+    const old = orientDocument(setOrientation(doc, 'paysage'), 'paysage')
+    expect(old.frame!.turn).toBe(90)
+    expect(old.frame!.w).toBeCloseTo(H)
+    pts(old).forEach((v, i) => expect(v).toBeCloseTo(pts(wide)[i]))
   })
 })

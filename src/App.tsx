@@ -4,7 +4,7 @@ import { diff, load, write } from './db'
 import { DEFAULT_PAPER, MM, TEMPLATES, mergeById, mergeLibrary, newPage, parseBackup, search, uid, withoutTrash, BOOKMARK_COLORS, NOTE_COLORS, type Element, type Folder, type ImageElement, type Library, type Notebook, type Page, type Paper, type Template } from './model'
 import { canChoosePlace, saveFile } from './files'
 import { capture, exportPdf, pngBytes, renderPage } from './export'
-import { orientationOf, setOrientation, turnPage } from './orient'
+import { orientDocument, orientationOf, setOrientation, turnPage } from './orient'
 import { imageFor, addAsset, preparePhoto, readPdf } from './assets'
 import { makeBackup, restoreAssets } from './backup'
 import { ImageEditor } from './ImageEditor'
@@ -1410,11 +1410,13 @@ export default function App() {
               <>
                 <h2>Orientation de cette page</h2>
                 <div className="row">
-                  {(['portrait', 'paysage'] as const).map((o) => <button key={o} aria-pressed={orientationOf(page) === o} onClick={() => reshape(setOrientation(page, o))}>{o === 'portrait' ? 'Portrait' : 'Paysage'}</button>)}
+                  {(['portrait', 'paysage'] as const).map((o) => <button key={o} aria-pressed={orientationOf(page) === o} onClick={() => reshape((page.pdf || page.bg ? orientDocument : setOrientation)(page, o))}>{o === 'portrait' ? 'Portrait' : 'Paysage'}</button>)}
                 </div>
-                <p>Le contenu reste à l’endroit ; s’il s’agit d’un document, il est ajusté à la feuille et des marges apparaissent pour écrire.</p>
-                <div className="row"><button onClick={() => reshape(turnPage(page))}>⟳ Pivoter d’un quart de tour</button></div>
-                <p>Toute la page tourne, par exemple pour un document scanné de travers.</p>
+                <div className="row">
+                  <button onClick={() => reshape(turnPage(turnPage(turnPage(page))))}>⟲ Tourner à gauche</button>
+                  <button onClick={() => reshape(turnPage(page))}>⟳ Tourner à droite</button>
+                </div>
+                <p>{page.pdf || page.bg ? 'La page du document tourne, avec vos traits.' : 'Portrait et paysage changent la feuille sans tourner l’écriture ; les flèches tournent tout.'}</p>
               </>
             ) : dialog.kind === 'paper' ? (
               <PaperForm paper={page.paper} onChange={(paper) => patchPage(page.id, { paper })} />

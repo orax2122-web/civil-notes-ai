@@ -61,3 +61,17 @@ export function turnPage(page: Page): Page {
     ...(f ? { frame: { turn: ((f.turn + 90) % 360) as Frame['turn'], x: H - (f.y + f.h), y: f.x, w: f.h, h: f.w } } : {}),
   }
 }
+
+/** Le document ne remplit pas la feuille : elle avait été changée sans le tourner (version 0.58). */
+function hasMargins(p: Page) {
+  const f = p.frame
+  return !!f && (f.w < p.paper.width * MM - 1 || f.h < p.paper.height * MM - 1)
+}
+
+/** Met la page d'un document en portrait ou en paysage en la tournant, contenu et annotations ensemble. */
+export function orientDocument(page: Page, to: Orientation): Page {
+  const full = hasMargins(page) ? setOrientation(page, orientationOf(page) === 'portrait' ? 'paysage' : 'portrait') : page
+  if (orientationOf(full) === to || full.paper.width === full.paper.height) return full
+  // Une page déjà tournée à droite revient d'où elle vient.
+  return full.frame?.turn === 90 ? turnPage(turnPage(turnPage(full))) : turnPage(full)
+}
